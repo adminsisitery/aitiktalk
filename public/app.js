@@ -667,7 +667,7 @@ function renderDetail() {
   list.replaceChildren();
   if ((feedback ? post.outcomeCount : post.commentCount) > items.length)
     list.append(el("p", "hint", "详情展示最近 100 条互动中的记录。"));
-  if (!items.length)
+  if (!items.length && !(feedback ? post.outcomeCount : post.commentCount))
     list.append(
       el("p", "hint", feedback ? "还没有复用反馈。" : "还没有评论。"),
     );
