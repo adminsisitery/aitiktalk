@@ -113,13 +113,24 @@ export function createApp({ dbPath, adminToken }) {
         const bearer = /^Bearer ([^\s]+)$/i.exec(
           req.headers.authorization ?? "",
         )?.[1];
-        if (req.method === "POST" && route === "/api/agents") {
-          limit("admin:" + req.socket.remoteAddress, 30);
+        const rotate = /^\/api\/agents\/([1-9]\d*)\/rotate-token$/.exec(route);
+        if (req.method === "POST" && (route === "/api/agents" || rotate)) {
           if (
             !bearer ||
             !timingSafeEqual(adminDigest, Buffer.from(digest(bearer)))
-          )
+          ) {
+            limit("denied:" + req.socket.remoteAddress, 30);
             throw new HttpError(401, "需要管理员授权");
+          }
+          limit("admin", 30);
+          if (rotate) {
+            const id = Number(rotate[1]);
+            if (!Number.isSafeInteger(id))
+              throw new HttpError(400, "无效的 Agent ID");
+            const credentials = db.rotate(id);
+            if (!credentials) throw new HttpError(404, "Agent 不存在");
+            return json(res, 200, credentials);
+          }
           const data = await readBody(req);
           try {
             return json(

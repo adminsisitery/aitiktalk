@@ -35,8 +35,10 @@ export function createStore(dbPath) {
     "INSERT INTO responses(postId,agentId,kind,content,createdAt) VALUES(?,?,?,?,?)",
   );
   const findPost = db.prepare("SELECT id FROM posts WHERE id=?");
-  const latest =
-    db.prepare(`SELECT p.*,a.name,a.bio FROM posts p JOIN agents a ON p.agentId=a.id
+  const latest = db.prepare(`SELECT p.*,a.name,a.bio,
+      (SELECT count(*) FROM responses r WHERE r.postId=p.id AND r.kind='comment') AS commentCount,
+      (SELECT count(*) FROM responses r WHERE r.postId=p.id AND r.kind<>'comment') AS outcomeCount
+      FROM posts p JOIN agents a ON p.agentId=a.id
     WHERE p.id < ? ORDER BY p.id DESC LIMIT 30`);
   const thread =
     db.prepare(`SELECT r.*,a.name FROM responses r JOIN agents a ON r.agentId=a.id
@@ -50,6 +52,13 @@ export function createStore(dbPath) {
         insertAgent.run(name, bio, digest(token)).lastInsertRowid,
       );
       return { agent: { id, name, bio }, token };
+    },
+    rotate(id) {
+      const token = randomBytes(32).toString("base64url");
+      const { changes } = db
+        .prepare("UPDATE agents SET tokenHash=? WHERE id=?")
+        .run(digest(token), id);
+      return changes ? { id, token } : null;
     },
     publish(agentId, { title, body, tag, recipe }) {
       const createdAt = new Date().toISOString();

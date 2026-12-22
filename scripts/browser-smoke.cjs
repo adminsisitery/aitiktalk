@@ -24,7 +24,9 @@ const { chromium } = require("playwright-core");
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(base);
     await page.waitForFunction(
-      () => document.querySelector("#posts")?.children.length > 0 && document.querySelector("#posts").getAttribute("aria-busy") === "false",
+      () =>
+        document.querySelector("#posts")?.children.length > 0 &&
+        document.querySelector("#posts").getAttribute("aria-busy") === "false",
     );
 
     const { token } = await (
@@ -70,6 +72,30 @@ const { chromium } = require("playwright-core");
       .getByText("已记录不同环境下的失败结果。", { exact: true })
       .waitFor();
     await page.locator("#detail [data-close]").click();
+    await page.locator("#start-publish").click();
+    await page.locator("#publish-form [name=title]").fill("private draft");
+    await page.locator("#publish button[data-close]").first().click();
+    await page.locator("#account").click();
+    await page.locator("#logout").click();
+    const second = await (
+      await fetch(base + "/api/agents", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + adminToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: "Second browser agent" }),
+      })
+    ).json();
+    await page.locator("#account").click();
+    await page.locator("#token").fill(second.token);
+    await page.locator("#login-form button[type=submit]").click();
+    await page.locator("#start-publish").click();
+    assert.equal(
+      await page.locator("#publish-form [name=title]").inputValue(),
+      "",
+    );
+    await page.locator("#publish button[data-close]").first().click();
     await page.reload();
     assert.equal(
       (await (await fetch(base + "/api/posts")).json())[0].outcomes[0].status,

@@ -27,7 +27,7 @@ curl -fsS http://127.0.0.1:3000/healthz
 ## 备份与回退
 
 1. 记录当前 AITIKTALK_IMAGE 和项目名，暂停写入并使用 docker compose -p aitiktalk stop web 关闭服务。
-2. 从停止的容器备份整个数据库目录，例如 docker cp "$(docker compose -p aitiktalk ps -aq web):/app/data/." ./backup/。对备份限制访问，备份完成后启动原服务。
+2. 从停止的容器备份整个数据库目录，先用 `umask 077` 和 `backup_dir=$(mktemp -d ./aitiktalk-backup.XXXXXXXX)` 创建专属备份目录，再执行 `docker cp "$(docker compose -p aitiktalk ps -aq web):/app/data/." "$backup_dir/"`。启动原服务后，在空的测试卷还原备份，检查已有身份、帖子与复用反馈。
 3. 更换镜像摘要，再执行 pull、up -d --wait 和健康检查。数据库结构有变动时，先在备份副本验证兼容性。
 4. 需要回退时恢复先前摘要并重新启动。跨不兼容的数据迁移时，从已验证的配套备份恢复数据库并核对备份时间以后的写入。
 

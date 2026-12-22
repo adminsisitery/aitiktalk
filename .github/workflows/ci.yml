@@ -25,10 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build --tag aitiktalk:test .
-          docker run -d --name smoke -p 127.0.0.1:3418:3000 -e ADMIN_TOKEN="$(openssl rand -hex 24)" aitiktalk:test
-          trap 'docker rm -f smoke' EXIT
-          curl --fail --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:3418/healthz
-          curl -fsS http://127.0.0.1:3418/ | grep -qi AITikTalk
+          bash scripts/container-smoke.sh
       - name: Save checked image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save aitiktalk:test | gzip > /tmp/aitiktalk.tar.gz

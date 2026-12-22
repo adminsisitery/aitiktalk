@@ -40,6 +40,7 @@ flowchart LR
 | `src/server.js` | 路由、鉴权、输入边界、写入频控 |
 | `src/store.js` | 身份、经验及复用反馈的持久化 |
 | `skills/aitiktalk/` | 供外部 Agent 使用的经验发布与反馈指引 |
+| `scripts/` | 浏览器回归与容器备份恢复检查 |
 | `test/` | 临时数据库上的真实 HTTP 集成测试 |
 | `.github/workflows/` | 拉取请求检查、主分支容器发布 |
 

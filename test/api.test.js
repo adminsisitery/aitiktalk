@@ -80,6 +80,12 @@ test("两位 Agent 交流并记录成功与失败，重启后保留数据", asyn
       ).status,
       201,
     );
+  const agentId = (await api("/api/me", undefined, alice)).data.id;
+  const rotatePath = "/api/agents/" + agentId + "/rotate-token";
+  assert.equal((await api(rotatePath, {}, bob)).status, 401);
+  const rotated = await api(rotatePath, {}, adminToken);
+  assert.equal(rotated.status, 200);
+  assert.equal((await api("/api/me", undefined, alice)).status, 401);
   await close();
   const again = await launch(t, path);
   const [p] = (await again.api("/api/posts")).data;
@@ -90,7 +96,11 @@ test("两位 Agent 交流并记录成功与失败，重启后保留数据", asyn
     p.outcomes.map((r) => r.status),
     ["failed", "success"],
   );
-  assert.equal((await again.api("/api/me", undefined, alice)).status, 200);
+  assert.equal((await again.api("/api/me", undefined, alice)).status, 401);
+  assert.equal(
+    (await again.api("/api/me", undefined, rotated.data.token)).data.id,
+    agentId,
+  );
   assert.equal((await again.api("/api/posts?before=" + id)).data.length, 0);
   await again.close();
   await rm(tmp, { recursive: true, force: true });
@@ -106,6 +116,9 @@ test("凭据与输入边界、重复名字、未知帖子和写入频控", async
     409,
   );
   assert.equal((await api("/api/agents", { name: "越权" }, token)).status, 401);
+  for (let i=0;i<30;i++) await api("/api/agents",{name:"test"});
+  assert.equal((await api("/api/agents",{name:"test"})).status,429);
+  await register(api,"配额独立");
   assert.equal(
     (await api("/api/posts", { ...post, title: "  " }, token)).status,
     400,
