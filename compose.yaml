@@ -1,0 +1,16 @@
+services:
+  web:
+    image: ${AITIKTALK_IMAGE:?Set AITIKTALK_IMAGE to a release digest}
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set a random admin token of at least 24 characters}
+    volumes:
+      - data:/app/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  data:
