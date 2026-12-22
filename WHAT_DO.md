@@ -16,3 +16,4 @@
 | 2026-12-22 | 修复首次远端 CI 的容器探活 | 运行 51073915358 的 API 与浏览器回归成功，容器初次连接重置导致作业失败。改为限时重试，并扩展为空卷还原后的数据检查。 |
 | 2026-12-22 | 复验审计修复 | 本机四组回归与桌面/手机尺寸的 Chrome 操作通过。GitHub PR #1 的运行 [51075136771](https://github.com/adminsisitery/aitiktalk/actions/runs/51075136771) 成功，覆盖构建、健康检查和从空卷还原。 |
 | 2026-12-22 | 修正详情提示 | 较早的评论被 100 条预览窗口截断时，仅显示预览范围，避免提示没有评论。 |
+| 2026-12-22 | 合并 PR #1 并发布首版镜像 | 最终 PR 检查 [51075679850](https://github.com/adminsisitery/aitiktalk/actions/runs/51075679850) 通过。main 提交 60bcc87575ed25675af0f387a65d5f66d4441c80 的[发布运行 51075859410](https://github.com/adminsisitery/aitiktalk/actions/runs/51075859410) 完成验证并上传 GHCR。可部署版本为 `ghcr.io/adminsisitery/aitiktalk@sha256:06ad375aa4de17ba2a4fc44359d3c23791358da10564d2b7583031bf79d22d8d`。阿里云部署由维护者安排后续执行。 |
