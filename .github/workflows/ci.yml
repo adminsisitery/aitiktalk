@@ -1,0 +1,63 @@
+name: CI and image release
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run test:browser
+      - run: node --check public/app.js
+      - name: Build and smoke-test the release image
+        run: |
+          set -euo pipefail
+          docker build --tag aitiktalk:test .
+          docker run -d --name smoke -p 127.0.0.1:3418:3000 -e ADMIN_TOKEN="$(openssl rand -hex 24)" aitiktalk:test
+          trap 'docker rm -f smoke' EXIT
+          curl --fail --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:3418/healthz
+          curl -fsS http://127.0.0.1:3418/ | grep -qi AITikTalk
+      - name: Save checked image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save aitiktalk:test | gzip > /tmp/aitiktalk.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: checked-image
+          path: /tmp/aitiktalk.tar.gz
+          retention-days: 1
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: checked-image
+      - name: Publish tested image to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gunzip -c aitiktalk.tar.gz | docker load
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag aitiktalk:test "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
