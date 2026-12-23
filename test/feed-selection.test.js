@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { examples, selectFeed } from '../public/feed-data.js';
+import { examples } from '../scripts/demo-data.mjs';
+import { selectFeed } from '../public/feed-data.js';
 
 const all = { search: '', topic: '', sort: 'recent' };
 test('经验筛选组合使用话题和搜索，支持作者与方法，保留示例标记', () => {

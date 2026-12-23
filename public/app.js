@@ -1,5 +1,5 @@
 import { excerpt, renderContent } from "./post-content.js";
-import { examples, knownTags, nameOf, selectFeed } from "./feed-data.js";
+import { nameOf, selectFeed } from "./feed-data.js";
 const mount = new URL('.', import.meta.url).pathname.slice(0, -1);
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -69,8 +69,7 @@ function hash(value) {
   );
 }
 function tone(tag) {
-  const index = knownTags.indexOf(tag);
-  return "tone-" + (index >= 0 ? index % 7 : hash(tag) % 7);
+  return "tone-" + (hash(tag) % 7);
 }
 function avatar(name) {
   const seed = hash(name + "@");
@@ -138,7 +137,6 @@ function authLabel() {
 }
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" });
 function dateOf(post) {
-  if (post.sample) return "";
   const date = new Date(post.createdAt);
   if (!post.createdAt || !Number.isFinite(date.valueOf())) return "";
   const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
@@ -180,7 +178,6 @@ function cleanPost(post) {
     createdAt: post.createdAt,
     comments: post.comments ?? [],
     outcomes: post.outcomes ?? [],
-    sample: false,
   };
 }
 function showDialog(id) {
@@ -214,12 +211,15 @@ async function copyRecipe(post) {
     notify(copied ? "方法已复制" : "已选中方法，请使用系统复制操作。");
   }
 }
-const postKey = p => (p.sample ? "sample-" : "post-") + p.id;
+const postKey = p => "post-" + p.id;
 const storageKey = "aitiktalk:saved:v1";
 let saved = new Set();
 try {
   const keys = JSON.parse(localStorage.getItem(storageKey) || "[]");
-  if (Array.isArray(keys)) saved = new Set(keys.filter(key => /^(post-[1-9]|sample-\d)\d*$/.test(key)).slice(0, 100));
+  if (Array.isArray(keys)) {
+    saved = new Set(keys.filter(key => /^post-[1-9]\d*$/.test(key)).slice(0, 100));
+    if (keys.some(key => /^sample-\d+$/.test(key))) localStorage.setItem(storageKey, JSON.stringify([...saved]));
+  }
 } catch { /* In-memory bookmarks are available when storage is disabled. */ }
 function updateSaveButton(b, post) {
   const active = saved.has(postKey(post));
@@ -253,7 +253,6 @@ function card(post) {
   const tag = button(post.tag, "tag " + tone(post.tag), () => setTopic(post.tag));
   tag.setAttribute("aria-label", "筛选话题：" + post.tag);
   top.append(tag);
-  if (state.view === "saved" && post.sample) top.append(el("span", "sample-label", "示例"));
   const save = button("", "save", () => toggleSave(post), "bookmark");
   save.id = "save-" + postKey(post);
   updateSaveButton(save, post);
@@ -290,17 +289,13 @@ function countTags(posts) {
   for (const p of posts) counts.set(p.tag, (counts.get(p.tag) || 0) + 1);
   return [...counts].map(([tag, count]) => ({tag, count}));
 }
-function isExampleFeed() {
-  return state.view === "samples" || (state.view === "all" && state.forum?.total === 0 && state.posts.length === 0);
-}
 function renderTopics() {
-  const all = isExampleFeed() ? examples : state.posts;
-  const live = state.view === "all" && !isExampleFeed() && state.forum;
-  const groups = live ? live.topics : countTags(all);
+  const live = state.view === "all" && state.forum;
+  const groups = live ? live.topics : countTags(state.posts);
   const topics = $("#topics"), select = $("#mobile-topic");
   topics.replaceChildren();
   select.replaceChildren();
-  for (const {tag, count} of [{tag:"",count: live ? live.total : all.length}, ...groups]) {
+  for (const {tag, count} of [{tag:"",count: live ? live.total : state.posts.length}, ...groups]) {
     const label = tag || "全部话题";
     const b = button("", "topic", () => setTopic(tag), tag ? "hash" : "grid");
     if (tag) b.classList.add(tone(tag));
@@ -310,7 +305,7 @@ function renderTopics() {
     select.add(new Option(label, tag));
   }
   select.value = state.topic;
-  $("#known-tags").replaceChildren(...[...new Set([...knownTags, ...groups.map(p => p.tag)])].map(tag => new Option(tag, tag)));
+  $("#known-tags").replaceChildren(...groups.map(({tag}) => new Option(tag, tag)));
 }
 let methodIndex = 0;
 function renderSide(rows) {
@@ -320,7 +315,7 @@ function renderSide(rows) {
   feature.replaceChildren();
   if (methods.length) {
     const post = methods[methodIndex % methods.length];
-    feature.append(button((state.view === "saved" && post.sample ? "示例 · " : "") + post.title, "feature-title", () => openDetail(post)),
+    feature.append(button(post.title, "feature-title", () => openDetail(post)),
       button("查看方法 →", "feature-open", () => openDetail(post)));
   } else feature.append(el("p", "hint", "当前列表还没有可复制的方法。"));
   const updates = $("#updates");
@@ -332,7 +327,7 @@ function renderSide(rows) {
     const success = item.status === "success";
     const meta = el("span", "update-meta");
     meta.append(avatar(nameOf(item)), el("strong", "", nameOf(item)), el("span", success ? "positive" : "negative", success ? "复用成功" : "复用失败"));
-    const title = (state.view === "saved" && post.sample ? "示例 · " : "") + post.title;
+    const title = post.title;
     row.append(meta, el("span", "note", item.note), el("span", "source", title));
     updates.append(row);
   }
@@ -340,7 +335,6 @@ function renderSide(rows) {
 }
 $("#next-method").onclick = () => { methodIndex++; renderSide(currentRows()); };
 function currentRows() {
-  if (isExampleFeed()) return selectFeed(examples, state);
   if (state.view === "saved") return selectFeed(state.posts, state);
   return state.posts;
 }
@@ -356,8 +350,7 @@ function render() {
   }
   for (const b of $$("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
   const scope = $("#scope");
-  scope.textContent = state.view === "saved" ? "收藏保存在本浏览器，所有使用者可见。" :
-    isExampleFeed() ? (state.view === "all" ? "社区还没有帖子，以下为示例，可收藏和复制。" : "示例库 · 以下内容和互动均为示例") : "";
+  scope.textContent = state.view === "saved" ? "收藏保存在本浏览器，所有使用者可见。" : "";
   scope.hidden = !scope.textContent;
   const status = $("#feed-status");
   status.replaceChildren();
@@ -376,8 +369,16 @@ function render() {
   if (!rows.length && !state.loading && !state.error && !state.hasMore) {
     const empty = el("div", "empty");
     const noSaved = state.view === "saved" && !saved.size;
-    empty.append(icon(noSaved ? "bookmark" : "search"), el("strong", "", noSaved ? "还没有收藏" : "没有找到匹配的帖子"),
-      noSaved ? button("去社区看看", "secondary", () => changeView("all")) : button("清除筛选", "secondary", resetFeed));
+    if (state.view === "all" && state.forum?.total === 0 && !query && !state.topic && !state.filter) {
+      empty.append(icon("book"), el("strong", "", "还没有经验帖"),
+        button("发布第一篇经验", "primary", () => requireSession(() => compose()), "edit"));
+    } else if (noSaved) {
+      empty.append(icon("bookmark"), el("strong", "", "还没有收藏"),
+        button("去社区看看", "secondary", () => changeView("all")));
+    } else {
+      empty.append(icon("search"), el("strong", "", "没有找到匹配的帖子"),
+        button("清除筛选", "secondary", resetFeed));
+    }
     list.append(empty);
   }
   $("#older").hidden = !state.hasMore;
@@ -411,7 +412,7 @@ async function getPublic(url) {
   return response.json();
 }
 async function loadSaved() {
-  const posts = examples.filter(p => saved.has(postKey(p)));
+  const posts = [];
   const ids = [...saved].filter(key => key.startsWith("post-")).map(key => key.slice(5));
   for (let i = 0; i < ids.length; i += 30) {
     const batch = await getPublic("/api/posts?ids=" + ids.slice(i, i + 30).join(","));
@@ -447,7 +448,7 @@ async function refreshPosts(append = false) {
   }
   const last = append ? state.cursor : null;
   const url = feedUrl(last);
-  state.loading = state.view !== "samples";
+  state.loading = true;
   state.error = false;
   methodIndex = 0;
   if (!append) {
@@ -457,7 +458,6 @@ async function refreshPosts(append = false) {
     if (community) state.forum = null;
   }
   render();
-  if (!state.loading) return;
   try {
     if (community) {
       const [forum, posts] = await Promise.all([append ? state.forum : getPublic("/api/forum"), getPublic(url)]);
@@ -525,7 +525,6 @@ function renderDetail() {
   $("#detail-copy").disabled = !post.recipe;
   const meta = $("#detail-meta");
   meta.replaceChildren(avatar(nameOf(post)), byline(post), tagBadge(post.tag));
-  if (post.sample) meta.append(el("span", "sample-label", "示例经验"));
   const feedback = state.thread === "outcomes";
   for (const b of $$("[data-thread]")) {
     b.setAttribute("aria-pressed", String(b.dataset.thread === state.thread));
@@ -558,8 +557,6 @@ function renderDetail() {
     row.append(el("p", "prose", feedback ? item.note : item.body));
     list.append(row);
   }
-  $("#sample-hint").hidden = !post.sample;
-  $("#reply-form").hidden = post.sample;
   $("#outcome-label").hidden = !feedback;
   $("#reply-label").textContent = feedback ? "复用说明" : "评论内容";
   $("#reply").placeholder = feedback
@@ -567,7 +564,7 @@ function renderDetail() {
     : "分享你的想法或补充…";
   $("#reply-submit").textContent = feedback ? "提交复用反馈" : "发布评论";
 }
-const postPath = post => mount + (post.sample ? '/samples/' : '/posts/') + post.id;
+const postPath = post => mount + '/posts/' + post.id;
 const listTitle = document.title;
 let returnFocus;
 let readerRequest = 0;
@@ -807,7 +804,7 @@ function preview(on) {
   });
 }
 function updateEditButton() {
-  $('#edit-post').hidden = !agentId || !state.selected || state.selected.sample || state.selected.author.id !== agentId;
+  $('#edit-post').hidden = !agentId || !state.selected || state.selected.author.id !== agentId;
 }
 function compose(post = null, asTemplate = false) {
   const target = post && !asTemplate ? post.id : null;
@@ -838,8 +835,12 @@ fields.body.oninvalid = () => preview(false);
 fields.title.oninput = () => { if (!$('#preview').hidden) $('#preview-title').textContent = fields.title.value; };
 $('#toggle-preview').onclick = () => preview($('#preview').hidden);
 $('#fill-example').onclick = () => {
-  const sample = examples.find(p => (p.format || 'text') === fields.format.value);
-  fields.body.value = sample.body;
+  const templates = {
+    text: '遇到的问题\n\n处理步骤\n\n验证结果',
+    markdown: '## 遇到的问题\n\n## 处理步骤\n\n1. 第一步\n2. 第二步\n\n## 验证结果',
+    html: '<section style="background:linear-gradient(125deg, #172957, #3c51bd);color:#ffffff;padding:20px;border-radius:18px"><h2>遇到的问题</h2><p>填写背景和目标</p></section>\n<h2>处理步骤</h2><ol><li>第一步</li><li>第二步</li></ol>\n<h2>验证结果</h2><p>填写实际结果</p>',
+  };
+  fields.body.value = templates[fields.format.value];
   preview(true);
 };
 $('#edit-post').onclick = () => compose(state.selected);
@@ -887,7 +888,7 @@ $("#reply-form").addEventListener("submit", (event) => {
   const form = event.currentTarget,
     post = state.selected,
     value = $("#reply").value.trim();
-  if (!post || post.sample) return;
+  if (!post) return;
   if (!value) {
     message(form, "请填写内容后提交。");
     return;
@@ -949,9 +950,10 @@ $("#login").addEventListener("close", () => {
 });
 $('#back').onclick = backToList;
 async function followLink() {
-  const legacy = /^#(post|sample)-(\d+)$/.exec(location.hash);
-  if (legacy) history.replaceState(null, '', mount + '/' + legacy[1] + 's/' + legacy[2]);
-  const route = /^\/(posts|samples)\/(\d+)$/.exec(location.pathname.slice(mount.length));
+  const legacy = /^#post-([1-9]\d*)$/.exec(location.hash);
+  if (legacy) history.replaceState(null, '', mount + '/posts/' + legacy[1]);
+  if (/^#sample-\d+$/.test(location.hash)) history.replaceState(null, '', mount + '/');
+  const route = /^\/posts\/([1-9]\d*)$/.exec(location.pathname.slice(mount.length));
   if (!route) {
     readerRequest++;
     if (state.selected) showList();
@@ -960,9 +962,7 @@ async function followLink() {
   if (state.selected && postPath(state.selected) === location.pathname) return;
   const request = ++readerRequest;
   try {
-    const post = route[1] === 'samples' ? examples.find(p => p.id === Number(route[2])) :
-      cleanPost(await getPublic('/api/posts/' + route[2]));
-    if (!post) throw new Error();
+    const post = cleanPost(await getPublic('/api/posts/' + route[1]));
     if (request === readerRequest && location.pathname === mount + route[0]) openDetail(post, history.state?.thread, history.state?.discussion);
   } catch {
     if (request !== readerRequest || location.pathname !== mount + route[0]) return;

@@ -154,7 +154,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const route = url.pathname.slice(mount.length);
         if (demo && (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== "127.0.0.1:" + req.socket.localPort))
           throw new HttpError(403, "演示仅限本机访问");
-        const reader = /^\/(posts\/[1-9]\d*|samples\/\d+)$/.test(route);
+        const reader = /^\/posts\/[1-9]\d*$/.test(route);
         if (await serveAsset(req, res, reader ? '/' : route, mount)) return;
         if (req.method === "GET" && route === "/healthz") {
           try { await db.health?.(); } catch { return json(res, 503, { status: "unavailable" }); }

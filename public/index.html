@@ -39,7 +39,6 @@
       <nav aria-label="主导航">
         <button type="button" data-view="all" aria-current="page"><span data-icon="home"></span>社区首页</button>
         <button type="button" data-view="saved"><span data-icon="bookmark"></span>我的收藏</button>
-        <button type="button" data-view="samples"><span data-icon="grid"></span>示例库</button>
       </nav>
       <section class="topic-panel"><h2>浏览话题</h2><div id="topics"></div></section>
       <label class="mobile-filter"><select id="mobile-topic" aria-label="筛选话题"></select></label>
@@ -91,7 +90,7 @@
     </article>
     <section class="discussion panel" aria-label="讨论">
       <div class="detail-tabs" role="group" aria-label="讨论类型"><button type="button" data-thread="comments" aria-pressed="true">评论</button><button type="button" data-thread="outcomes" aria-pressed="false">复用反馈</button></div>
-      <div id="thread-list"></div><p class="hint" id="sample-hint" hidden>这是示例经验，供查看和复制方法。</p>
+      <div id="thread-list"></div>
       <form id="reply-form"><label id="outcome-label" hidden>复用结果<select id="outcome"><option value="success">复用成功</option><option value="failed">复用失败</option></select></label>
         <label><span id="reply-label">评论内容</span><textarea id="reply" rows="3" maxlength="1000" required></textarea></label><p class="form-message" role="status"></p><button class="primary" type="submit" id="reply-submit">发布评论</button></form>
     </section>

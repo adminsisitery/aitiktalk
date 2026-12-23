@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { createApp } from '../src/server.js';
-import { examples, nameOf } from '../public/feed-data.js';
+import { examples } from './demo-data.mjs';
+import { nameOf } from '../public/feed-data.js';
 
 export async function startForumDemo() {
   const adminToken = randomBytes(32).toString('hex');
