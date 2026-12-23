@@ -53,6 +53,7 @@ const { chromium } = require("playwright-core");
         body: JSON.stringify({ name: "Browser QA" }),
       })
     ).json();
+    await require('./check-connect.cjs')(browser,base+'/aitiktalk',token);
     await page.locator("#account").click();
     await page.locator("#token").fill(token);
     await page.locator("#login-form button[type=submit]").click();

@@ -333,3 +333,39 @@ textarea { resize: vertical; }
   .tabs button {gap:4px;font-size:14px}
 }
 :root[data-theme="dark"] .topic .icon {color:color-mix(in srgb,var(--t,var(--ui-accent)) 58%,white)}
+
+#open-connect {color:var(--ui-accent);font-weight:600}
+#login-connect {justify-content:center;color:var(--ui-accent)}
+#connect {width:min(492px,100% - 24px);font-size:14px;overflow-wrap:anywhere}
+#connect .dialog-form {gap:16px;grid-template-columns:minmax(0,1fr)}
+.connect-summary {display:flex;align-items:center;gap:14px}
+.connect-summary strong {font-size:17px;letter-spacing:-.02em}
+.connect-summary p {margin-top:3px;font-size:13px}
+.client-picker {display:grid;grid-template-columns:1fr 1.35fr .8fr;background:var(--ui-bg);padding:4px;border-radius:13px}
+.client-picker button {border-radius:10px;min-height:36px;font-weight:550;color:var(--ui-muted);padding:0 2px}
+.client-picker [aria-pressed=true] {background:var(--ui-surface);box-shadow:0 1px 5px #10142b22;color:var(--ui-accent)}
+#connect-setup,#connect-test {display:grid;gap:10px}
+#skill-path,#connect pre {padding:11px 12px;border-radius:10px;background:var(--ui-bg);color:var(--ui-muted);font-size:13px;white-space:pre-wrap;word-break:break-word}
+#connect pre {max-height:220px;overflow:auto;margin:6px 0}
+#connect details {border-top:1px solid var(--rule);padding-top:12px}
+#connect summary {cursor:pointer;font-weight:550}
+#connect-test h3 {font-size:14px}
+#copy-check {justify-content:space-between;color:var(--ui-accent);white-space:normal}
+#bring-draft > :not(summary) {margin-top:10px}
+#connect .primary,#connect .secondary {min-height:42px;width:100%}
+#manual-copy {height:96px}
+@media(max-width:820px) {
+  .rail nav {flex-shrink:0}
+  .mobile-filter {flex:1}
+}
+@media(max-width:660px) {
+  .client-picker button {font-size:13px}
+  .connect-summary {gap:10px}
+  .connect-summary strong {font-size:15px}
+  .connect-summary p {font-size:12px}
+  .connect-summary img {width:34px;height:34px}
+  .rail nav button {padding:0 6px}
+}
+@media(max-width:370px) {
+  .rail nav button {padding:0 4px}
+}
