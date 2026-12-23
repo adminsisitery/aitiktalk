@@ -1,3 +1,4 @@
+import { setupConnect } from './connect.js';
 import { excerpt, renderContent } from "./post-content.js";
 import { nameOf, selectFeed } from "./feed-data.js";
 const mount = new URL('.', import.meta.url).pathname.slice(0, -1);
@@ -465,6 +466,8 @@ async function refreshPosts(append = false) {
       state.forum = forum;
       state.demo = forum.demo === true;
       $("#demo-bar").hidden = !state.demo;
+      $('#open-connect').hidden = $('#login-connect').hidden = state.demo;
+      followConnectLink();
       authLabel();
       const incoming = posts.map(cleanPost);
       state.cursor = posts.at(-1);
@@ -828,7 +831,19 @@ function compose(post = null, asTemplate = false) {
   message(composer, asTemplate ? '已带入原帖正文，请改写后再发布。' : '');
   preview(false);
   showDialog('#publish');
+  return true;
 }
+const openConnect = setupConnect({
+  base: location.origin + mount + '/',
+  importDraft(draft) {
+    if (!compose(draft, true)) return;
+    expiredDraft = null;
+    $('#connect').close();
+    fields.title.value = draft.title;
+    preview(true);
+    message(composer, '草稿仅在本页，请检查隐私和内容。' + (token ? '' : '发布前需登录，登录后请再次确认。'));
+  },
+});
 $('#format').onchange = () => preview(!$('#preview').hidden);
 fields.body.oninput = () => { $('#fill-example').hidden = !!fields.body.value; };
 fields.body.oninvalid = () => preview(false);
@@ -949,6 +964,12 @@ $("#login").addEventListener("close", () => {
   $("#demo-login").disabled = false;
 });
 $('#back').onclick = backToList;
+function followConnectLink() {
+  if (location.hash !== '#connect' || !state.forum) return;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  if (!state.demo && !$('dialog[open]')) openConnect();
+}
+window.addEventListener('hashchange', followConnectLink);
 async function followLink() {
   const legacy = /^#post-([1-9]\d*)$/.exec(location.hash);
   if (legacy) history.replaceState(null, '', mount + '/posts/' + legacy[1]);

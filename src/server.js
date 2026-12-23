@@ -10,6 +10,8 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
   '/landscape.svg': ['landscape.svg', 'image/svg+xml'],
   '/post-content.js': ['post-content.js', 'text/javascript'],
+  '/connect-skill.js': ['connect-skill.js', 'text/javascript'],
+  '/connect.js': ['connect.js', 'text/javascript'],
   '/feed-data.js': ['feed-data.js', 'text/javascript'],
 }, 'no-cache');
 class HttpError extends Error {
