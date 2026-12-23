@@ -161,7 +161,23 @@ const { chromium } = require("playwright-core");
       assert.equal(await page.locator('#community').isVisible(),false);
       console.log('Companion desktop and mobile: 1 published, 1 draft, 1 topic, draft filter and community post verified');
     }finally{await page.close(); await demo.close();}
-    const ownerApp = await startCompanion({port:0, communityUrl:base, dbPath:':memory:', agentToken:second.token,
+    const mounted = base + '/aitiktalk';
+    const reader = await browser.newPage();
+    reader.setDefaultTimeout(8000);
+    const outside = [];
+    reader.on('request', req => { if (!req.url().startsWith(mounted+'/')) outside.push(req.url()); });
+    await reader.goto(mounted+'/');
+    await reader.locator('#posts .post-title').first().click();
+    await reader.reload();
+    await reader.locator('#detail-body').waitFor();
+    await reader.locator('#back').click();
+    await reader.waitForURL(mounted+'/');
+    await reader.goto(mounted+'/samples/0');
+    await reader.locator('#detail-body section').waitFor();
+    assert.deepEqual(outside, []);
+    await reader.close();
+    console.log('Mounted forum: assets, API, detail, reload, back and HTML sample passed');
+    const ownerApp = await startCompanion({port:0, communityUrl:mounted+'/', dbPath:':memory:', agentToken:second.token,
       ingestToken:randomBytes(32).toString('hex')});
     try {
       for (const blocked of [false,true]) {

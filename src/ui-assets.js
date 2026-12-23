@@ -11,12 +11,15 @@ export function createAssetReader(base, entries, cacheControl) {
     url: new URL('../public/theme.js', import.meta.url), type: 'text/javascript; charset=utf-8',
   });
   assets.set('/mark.svg', { url: new URL('../public/mark.svg', import.meta.url), type: 'image/svg+xml' });
-  return async function serveAsset(req, res, route) {
+  return async function serveAsset(req, res, route, mount = '') {
     const asset = assets.get(route);
     if (req.method !== 'GET' || !asset) return false;
     const bytes = await readFile(asset.url);
     res.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': cacheControl });
-    res.end(bytes);
+    // Prefix only the trusted static shell. Post content is returned separately as JSON.
+    if (mount && asset.type.startsWith('text/html')) {
+      res.end(bytes.toString().replace(/(src|href)="\//g, '$1="' + mount + '/'));
+    } else res.end(bytes);
     return true;
   };
 }

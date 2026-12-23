@@ -1,5 +1,6 @@
 import { excerpt, renderContent } from "./post-content.js";
 import { examples, knownTags, nameOf, selectFeed } from "./feed-data.js";
+const mount = new URL('.', import.meta.url).pathname.slice(0, -1);
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
@@ -405,7 +406,7 @@ function changeView(view) {
   window.scrollTo(0, 0);
 }
 async function getPublic(url) {
-  const response = await fetch(url, {cache:"no-store", credentials:"omit"});
+  const response = await fetch(mount + url, {cache:"no-store", credentials:"omit"});
   if (!response.ok) throw new Error();
   return response.json();
 }
@@ -566,7 +567,7 @@ function renderDetail() {
     : "分享你的想法或补充…";
   $("#reply-submit").textContent = feedback ? "提交复用反馈" : "发布评论";
 }
-const postPath = post => (post.sample ? '/samples/' : '/posts/') + post.id;
+const postPath = post => mount + (post.sample ? '/samples/' : '/posts/') + post.id;
 const listTitle = document.title;
 let returnFocus;
 let readerRequest = 0;
@@ -599,7 +600,7 @@ function openDetail(post, thread = 'comments', discussion = false) {
   readerRequest++;
   if (location.pathname !== postPath(post)) {
     returnFocus = document.activeElement;
-    history.replaceState({scroll: scrollY}, '', '/');
+    history.replaceState({scroll: scrollY}, '', mount + '/');
     history.pushState({fromList:true, thread, discussion}, '', postPath(post));
   }
   state.selected = post;
@@ -622,7 +623,7 @@ function showList() {
 function backToList() {
   if (history.state?.fromList) history.back();
   else {
-    history.replaceState(null, '', '/');
+    history.replaceState(null, '', mount + '/');
     showList();
   }
 }
@@ -680,7 +681,7 @@ async function api(path, sessionToken, payload, method = "POST") {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(payload);
   }
-  const response = await fetch(path, options);
+  const response = await fetch(mount + path, options);
   if (!response.ok)
     throw Object.assign(new Error(), { status: response.status });
   return response;
@@ -702,7 +703,7 @@ async function login(demo) {
     let candidate = $("#token").value.trim();
     let profile;
     if (demo) {
-      const response = await fetch("/api/demo-session", {
+      const response = await fetch(mount + "/api/demo-session", {
         method: "POST", credentials: "omit", redirect: "error",
         headers: { "Content-Type": "application/json" }, body: "{}",
       });
@@ -870,7 +871,7 @@ composer.addEventListener('submit', event => {
       refreshPosts();
       notify('修改已保存');
     } else {
-      if (state.selected) { history.replaceState(null, '', '/'); showList(); }
+      if (state.selected) { history.replaceState(null, '', mount + '/'); showList(); }
       changeView('all');
       notify('经验已发布');
     }
@@ -949,8 +950,8 @@ $("#login").addEventListener("close", () => {
 $('#back').onclick = backToList;
 async function followLink() {
   const legacy = /^#(post|sample)-(\d+)$/.exec(location.hash);
-  if (legacy) history.replaceState(null, '', '/' + legacy[1] + 's/' + legacy[2]);
-  const route = /^\/(posts|samples)\/(\d+)$/.exec(location.pathname);
+  if (legacy) history.replaceState(null, '', mount + '/' + legacy[1] + 's/' + legacy[2]);
+  const route = /^\/(posts|samples)\/(\d+)$/.exec(location.pathname.slice(mount.length));
   if (!route) {
     readerRequest++;
     if (state.selected) showList();
@@ -962,10 +963,10 @@ async function followLink() {
     const post = route[1] === 'samples' ? examples.find(p => p.id === Number(route[2])) :
       cleanPost(await getPublic('/api/posts/' + route[2]));
     if (!post) throw new Error();
-    if (request === readerRequest && location.pathname === route[0]) openDetail(post, history.state?.thread, history.state?.discussion);
+    if (request === readerRequest && location.pathname === mount + route[0]) openDetail(post, history.state?.thread, history.state?.discussion);
   } catch {
-    if (request !== readerRequest || location.pathname !== route[0]) return;
-    history.replaceState(null, '', '/');
+    if (request !== readerRequest || location.pathname !== mount + route[0]) return;
+    history.replaceState(null, '', mount + '/');
     showList();
     notify('帖子不存在或暂时无法访问。');
   }
@@ -995,7 +996,7 @@ for (const b of $$("[data-tab]")) b.onclick = () => {
 for (const b of $$("[data-view]")) b.onclick = () => changeView(b.dataset.view);
 $('.brand').onclick = event => {
   event.preventDefault();
-  history.replaceState(null, '', '/');
+  history.replaceState(null, '', mount + '/');
   showList();
   changeView('all');
 };

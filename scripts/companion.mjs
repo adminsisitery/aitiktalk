@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createApp } from '../src/server.js';
-import { createDigest } from '../src/local-digest.js';
+import { createDigest, communityBase } from '../src/local-digest.js';
 
 const fixtures=[
   {id:'demo-01',project:'开源示例',title:'导入前先检查表头，能更早发现缺列',body:'在三个合成 CSV 样本上检查必需列，发现一份缺少 email。先报告缺列，再进入导入步骤。',verified:true,shareable:true,tag:'数据校验'},
@@ -37,9 +37,9 @@ export async function startCompanion({demo=false,port=3190,communityPort=0,commu
     }
     digest=createDigest({communityUrl,agentToken,dbPath,hour});
     const previous=digest.binding();
-    if(previous && previous.origin!==new URL(communityUrl).origin)throw Error('本机数据库已绑定其他社区');
+    if(previous && previous.origin!==communityBase(communityUrl))throw Error('本机数据库已绑定其他社区');
     let me;
-    try{me=await fetch(new URL('/api/me',communityUrl),{headers:{Authorization:'Bearer '+agentToken},redirect:'error',signal:AbortSignal.timeout(10000)});}
+    try{me=await fetch(new URL(communityBase(communityUrl)+'/api/me'),{headers:{Authorization:'Bearer '+agentToken},redirect:'error',signal:AbortSignal.timeout(10000)});}
     catch(err){if(!previous)throw Error('首次绑定需要连接社区验证身份', {cause:err});}
     if(me?.ok){const identity=await me.json();agentName=identity.name;digest.bindIdentity(communityUrl,identity.id,identity.name);}
     else if(previous && (!me || me.status>=500)){agentName=previous.name||agentName;}

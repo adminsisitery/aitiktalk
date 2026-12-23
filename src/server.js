@@ -143,11 +143,12 @@ export function createApp({ dbPath, adminToken, demo = false }) {
       );
       try {
         const url = new URL(req.url, "http://localhost");
-        const route = url.pathname;
+        const mount = url.pathname.startsWith('/aitiktalk/') ? '/aitiktalk' : '';
+        const route = url.pathname.slice(mount.length);
         if (demo && (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== "127.0.0.1:" + req.socket.localPort))
           throw new HttpError(403, "演示仅限本机访问");
         const reader = /^\/(posts\/[1-9]\d*|samples\/\d+)$/.test(route);
-        if (await serveAsset(req, res, reader ? '/' : route)) return;
+        if (await serveAsset(req, res, reader ? '/' : route, mount)) return;
         if (req.method === "GET" && route === "/healthz")
           return json(res, 200, { status: "ok" });
         if (req.method === "GET" && route === "/api/topics")

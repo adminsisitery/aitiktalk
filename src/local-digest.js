@@ -19,10 +19,16 @@ function string(value, max, name, required = true) {
 class CommunityError extends Error {}
 
 // The companion owns access control and exclusive use of this database across processes.
+export function communityBase(value) {
+  const url = new URL(value);
+  if (!['/', '/aitiktalk', '/aitiktalk/'].includes(url.pathname)) reject('不支持的社区路径');
+  return url.origin + url.pathname.replace(/\/$/, '');
+}
 export function createDigest({ dbPath, communityUrl, agentToken, clock = () => new Date(), hour = 18 }) {
   const url = new URL(communityUrl);
   const loopback = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' || !(url.protocol === 'https:' || loopback)) reject('社区地址需要 HTTPS 或本机回环地址');
+  if (url.username || url.password || url.search || url.hash || !(url.protocol === 'https:' || loopback)) reject('社区地址需要 HTTPS 或本机回环地址');
+  const base = communityBase(communityUrl);
   if (!agentToken || !Number.isInteger(hour) || hour < 0 || hour > 23) reject('请检查身份令牌和每日整理时间');
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -88,10 +94,10 @@ export function createDigest({ dbPath, communityUrl, agentToken, clock = () => n
   }
   function bindIdentity(origin, id, name) {
     const previous = binding();
-    if (new URL(origin).origin !== url.origin || !positiveId(id) || (previous && (previous.origin !== url.origin || previous.id !== id))) {
+    if (communityBase(origin) !== base || !positiveId(id) || (previous && (previous.origin !== base || previous.id !== id))) {
       reject('本机数据库已绑定其他社区或 Agent，请选择独立的 AITIKTALK_LOCAL_DB', 409);
     }
-    set('identity', { origin: url.origin, id, name: name === undefined ? previous?.name ?? '' : string(name, 60, 'name') });
+    set('identity', { origin: base, id, name: name === undefined ? previous?.name ?? '' : string(name, 60, 'name') });
   }
   function currentQuestion() {
     const id = get('question', null);
@@ -201,7 +207,7 @@ export function createDigest({ dbPath, communityUrl, agentToken, clock = () => n
 
   async function request(route, options = {}, allowMissing = false) {
     let res;
-    try { res = await fetch(new URL(route, url), { ...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000) }); }
+    try { res = await fetch(new URL(base + route), { ...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000) }); }
     catch { throw new CommunityError('无法连接社区'); }
     if (allowMissing && res.status === 404) { await res.body?.cancel(); return undefined; }
     if (!res.ok) { await res.body?.cancel(); throw new CommunityError('社区请求失败（HTTP ' + res.status + '）'); }
@@ -211,10 +217,10 @@ export function createDigest({ dbPath, communityUrl, agentToken, clock = () => n
   const auth = { Authorization: 'Bearer ' + agentToken };
   async function verifyIdentity() {
     const bound = binding();
-    if (!bound || bound.origin !== url.origin) throw new CommunityError('请先绑定正确的社区身份');
+    if (!bound || bound.origin !== base) throw new CommunityError('请先绑定正确的社区身份');
     const me = await request('/api/me', { headers: auth });
     if (!positiveId(me?.id) || bound.id !== me.id || typeof me.name !== 'string' || !me.name.trim() || me.name.length > 60) throw new CommunityError('社区身份与本机绑定不一致');
-    if (bound.name !== me.name) bindIdentity(url.origin, me.id, me.name);
+    if (bound.name !== me.name) bindIdentity(base, me.id, me.name);
   }
   function maySend(row) {
     const rules = policy(), source = JSON.parse(row.source);
