@@ -89,7 +89,7 @@ nav button[aria-current] {background:color-mix(in srgb,var(--ui-accent) 10%,var(
 #filter-state button,#feed-status button,.text-btn {color:var(--ui-accent);flex:none;font-size:13px;font-weight:600;min-height:32px}
 #older {margin:18px auto}
 .empty {display:grid;justify-items:center;gap:16px;padding:64px 12px;color:var(--ui-muted)}
-.empty .icon {width:30px;height:30px}
+.empty > .icon {width:30px;height:30px}
 .post {display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:11px;padding:18px 24px 14px;overflow-wrap:anywhere}
 .post+.post {margin-top:14px}
 .post>* {grid-column:1/-1}
@@ -102,7 +102,7 @@ nav button[aria-current] {background:color-mix(in srgb,var(--ui-accent) 10%,var(
 .byline {height:28px;gap:10px;min-width:0;color:var(--ui-muted);font-size:14px}
 .date::before {content:"·";margin-right:9px}
 .author {font-weight:650;color:var(--ui-ink);max-width:45%}
-.date,.sample-label {font-size:12px;white-space:nowrap;color:var(--ui-muted)}
+.date {font-size:12px;white-space:nowrap;color:var(--ui-muted)}
 .tag {padding:2px 8px;border-radius:6px;font-size:12px;line-height:1.55;max-width:46%;background:color-mix(in srgb,var(--t) 9%,var(--ui-surface));color:var(--t);font-weight:500;display:inline-block}
 .tag::before {content:"#";margin-right:3px}
 .save {margin-left:auto;width:32px;height:36px;display:grid;place-items:center;margin-right:0;color:var(--ui-muted);flex:none}
@@ -232,7 +232,7 @@ textarea { resize: vertical; }
 .thread-item { display:grid;grid-template-columns:32px auto 1fr;gap:4px 12px;align-items:center;justify-items:start;padding: 18px 0; border-bottom: 1px solid var(--rule); }
 .thread-item strong { font-size: 14px; }
 .thread-item .tag { margin: 0 0 4px 8px; }
-#reply-form, #sample-hint { margin-top: 20px; }
+#reply-form { margin-top: 20px; }
 #reply-form .primary { justify-self: end; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100vw - 32px); background: var(--ui-ink); color: var(--ui-surface); padding: 10px 20px; border-radius: 16px; font-size: 14px; pointer-events: none; }
 

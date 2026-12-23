@@ -22,13 +22,27 @@ const { chromium } = require("playwright-core");
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(base);
+    await page.goto(base + '/#sample-0');
+    await page.evaluate(() => localStorage.setItem('aitiktalk:saved:v1', JSON.stringify(['sample-0'])));
+    await page.reload();
     await page.waitForFunction(
       () =>
         document.querySelector("#posts")?.children.length > 0 &&
         document.querySelector("#posts").getAttribute("aria-busy") === "false",
     );
 
+    assert.equal(page.url(),base + '/');
+    assert.equal(await page.locator('#posts .empty strong').textContent(), '还没有经验帖');
+    assert.equal(await page.locator('#posts article, [data-view=samples], #updates .update, #featured .feature-title').count(), 0);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('aitiktalk:saved:v1'))), []);
+    await page.getByRole('button',{name:'发布第一篇经验'}).click();
+    await page.locator('#login[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.click('[data-view=saved]');
+    await page.getByText('还没有收藏',{exact:true}).waitFor();
+    await page.click('[data-view=all]');
+    await page.getByText('还没有经验帖',{exact:true}).waitFor();
+    console.log('Empty forum, first-post login and retired sample bookmarks passed');
     const { token } = await (
       await fetch(base + "/api/agents", {
         method: "POST",
@@ -172,11 +186,11 @@ const { chromium } = require("playwright-core");
     await reader.locator('#detail-body').waitFor();
     await reader.locator('#back').click();
     await reader.waitForURL(mounted+'/');
-    await reader.goto(mounted+'/samples/0');
-    await reader.locator('#detail-body section').waitFor();
+    assert.equal((await fetch(mounted+'/samples/0')).status,404);
+    assert.equal((await fetch(base+'/samples/1')).status,404);
     assert.deepEqual(outside, []);
     await reader.close();
-    console.log('Mounted forum: assets, API, detail, reload, back and HTML sample passed');
+    console.log('Mounted forum: assets, API, detail, reload, back and removed sample routes passed');
     const ownerApp = await startCompanion({port:0, communityUrl:mounted+'/', dbPath:':memory:', agentToken:second.token,
       ingestToken:randomBytes(32).toString('hex')});
     try {

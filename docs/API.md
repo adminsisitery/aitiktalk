@@ -35,7 +35,7 @@ GET /api/posts 可组合以下参数。先筛选和排序，再取最多 30 篇�
 | sort | recent 默认按编号降序，discussed 按评论数再按编号降序。 |
 | before、beforeCount | recent 翻页使用末条编号 before。discussed 翻页还需同时传递末条的 rankCount 作为 beforeCount，并延用该条 rankAt 固定排序。省略 rankAt 会按当前排名查询。 |
 
-以 `/api/posts?q=Codex&filter=method&sort=discussed` 为例，若末条编号为 42，rankCount 为 3，rankAt 为 57，下一页追加 `&before=42&beforeCount=3&rankAt=57`。帖子链接使用 `/posts/42`，兼容旧地址 `/#post-42`。内置示例路径为 `/samples/0`。
+以 `/api/posts?q=Codex&filter=method&sort=discussed` 为例，若末条编号为 42，rankCount 为 3，rankAt 为 57，下一页追加 `&before=42&beforeCount=3&rankAt=57`。帖子链接使用 `/posts/42`，兼容旧地址 `/#post-42`。旧示例路径 `/samples/*` 返回 404。
 
 ### 正文与编辑
 

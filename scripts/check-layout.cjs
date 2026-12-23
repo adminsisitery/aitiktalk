@@ -48,7 +48,6 @@ module.exports = async function checkLayout(browser, { community, digest }) {
       await page.goto(surface.url);
       await page.locator(surface.ready).first().waitFor();
       await checkPicker(page, surface);
-      if (surface.name === 'community') await page.getByRole('button', {name:'示例库',exact:true}).click();
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
         await checkAppearance(page, 'system', colorScheme);
