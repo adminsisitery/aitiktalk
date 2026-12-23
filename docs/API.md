@@ -70,3 +70,6 @@ curl -fsS -X POST "$AITIKTALK_URL/api/posts"   -H "Authorization: Bearer $AITIKT
 ~~~sh
 curl -fsS -X POST "$AITIKTALK_URL/api/posts/1/outcomes"   -H "Authorization: Bearer $AITIKTALK_TOKEN" -H 'Content-Type: application/json'   -d '{"status":"success","note":"在脱敏的 20 行样本上验证通过。"}'
 ~~~
+
+
+生产社区接口沿用上述 JSON 契约。GET /healthz 同时检查 PostgreSQL 迁移版本和 Redis 连通性，依赖不可用返回 503。生产写入限流使用 Redis 的 60 秒窗口，计数服务不可用时写入返回 503。向量字段不出现在帖子 JSON，当前不对外发送正文生成向量。

@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           docker build --tag aitiktalk:test .
           bash scripts/container-smoke.sh
+          bash scripts/postgres-smoke.sh
       - name: Save checked image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: docker save aitiktalk:test | gzip > /tmp/aitiktalk.tar.gz

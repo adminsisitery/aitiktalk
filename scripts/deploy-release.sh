@@ -19,17 +19,18 @@ flock -w 120 9 || die 'Another deployment holds the lock.'
 old=$(sed -n 's/^AITIKTALK_IMAGE=//p' .env); old=${old%$'\r'}
 [[ -z $old ]] || valid_image "$old" || die 'Existing release is not pinned by digest.'
 if [[ -n $old ]]; then
-  docker volume inspect aitiktalk_data >/dev/null || die 'Missing aitiktalk_data volume. Verify the existing project before upgrading.'
+  docker volume inspect aitiktalk_pgdata >/dev/null || die 'Missing aitiktalk_pgdata volume. Verify the existing project before upgrading.'
 fi
 tmp=$(mktemp ./.env.release.XXXXXXXX)
 phase=preparing
 compose() {
   local ref=$1; shift
-  env -u ADMIN_TOKEN -u PORT -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_ENV_FILES \
+  env -u POSTGRES_PASSWORD -u APP_PASSWORD -u REDIS_PASSWORD -u REDIS_IMAGE -u PG_IMAGE \
+    -u ADMIN_TOKEN -u PORT -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_ENV_FILES \
     -u COMPOSE_PROJECT_NAME -u COMPOSE_DISABLE_ENV_FILE AITIKTALK_IMAGE="$ref" \
     docker compose -p aitiktalk -f ./compose.yaml --env-file ./.env "$@" >&2
 }
-start_web() { compose "$1" up -d --wait --wait-timeout 120 web; }
+start_web() { compose "$1" up -d --no-deps --wait --wait-timeout 120 web; }
 finish_deployment() {
   local rc=$?
   trap - EXIT

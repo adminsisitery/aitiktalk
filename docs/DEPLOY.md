@@ -8,7 +8,7 @@
 
 ### 首次启用 CD
 
-1. 在阿里云准备一个专用 Linux 部署账户、Docker Compose v2、Bash 和 flock。该账户需要管理本服务的容器权限。按下节准备固定的应用目录（以下示例为 /opt/aitiktalk）、compose.yaml 与 .env。私有镜像需要配置只读拉取凭据。已有服务须将正在运行的完整镜像摘要写入 .env 的 AITIKTALK_IMAGE 行，首次空机可留空。该变量单独占一行，不加引号，不加 export。保留现有 ADMIN_TOKEN 和数据卷。升级前核对原容器 /app/data 挂载的卷名为 aitiktalk_data，并备份。已有版本缺少该卷时部署脚本会停止，请先确认原项目名和数据位置，不要手动创建空卷。
+1. 在阿里云准备一个专用 Linux 部署账户、Docker Compose v2、Bash 和 flock。该账户需要管理本服务的容器权限。按下节准备固定的应用目录（以下示例为 /opt/aitiktalk）、compose.yaml 与 .env。私有镜像需要配置只读拉取凭据。完成初始化后，.env 中 AITIKTALK_IMAGE 须为运行中的完整镜像摘要，单独占一行，不加引号。升级前核对数据库卷 aitiktalk_pgdata 和备份。
 2. 将仓库的 scripts/deploy-release.sh 安装为 /opt/aitiktalk/deploy-release.sh，供该账户用 Bash 执行。部署密钥只用于这一项目。部署账户 authorized_keys 中的该公钥使用以下前缀，替换公钥占位符。该入口只从标准输入读取本项目的镜像摘要。应用目录需要能创建锁文件并原子更新 .env。Compose 文件和部署脚本由运维维护，后续修改这两份文件时也要同步服务器副本。
 
 ~~~text
@@ -30,36 +30,50 @@ restrict,command="cd /opt/aitiktalk && exec /bin/bash /opt/aitiktalk/deploy-rele
 
 部署作业只发送 CI 交付的镜像摘要。服务器先拉取镜像，再使用固定的 Compose 项目名启动服务并等待容器内 /healthz 检查。成功后保存新摘要并返回 `Healthy release <镜像完整引用>`。GitHub 检查回执是否与本次镜像完全一致。启动失败或切换中收到终止信号时，脚本尝试恢复上一版。首次安装失败则停止未就绪的服务。断电或进程被强制杀死时，需要运维核对实际容器与 .env。自动回退只换镜像，不会还原数据库，也不验证公网的 DNS 或 HTTPS。涉及不兼容迁移时先按下文在副本演练备份恢复。
 
-## 在一台 Linux 主机运行
+## 在 Linux 上首次运行
 
-需要 Docker Engine、Compose v2 和足够的磁盘空间。将本仓库的 compose.yaml 放入固定应用目录，并在同目录创建权限为 600 的 .env。将镜像的完整路径和摘要填入 AITIKTALK_IMAGE，生成单独的随机管理令牌放入 ADMIN_TOKEN。私有镜像需要先使用具备 read:packages 的账户登录 ghcr.io。
+Compose 使用独立 PostgreSQL 16（含 pgvector 和 pgcrypto）和 Redis 7，仅 web 映射到回环地址。固定项目名为 aitiktalk，数据卷为 aitiktalk_pgdata。Redis 只存 60 秒限流计数，重启会重置窗口。用户的本机 SQLite 不参与迁移。部署脚本只更新已完成初始化的 web 服务，数据库服务由运维单独维护。启用 CD 前须完成初始化。
+
+将 compose.yaml 和 deploy-release.sh 安装到应用目录。为新项目准备仅部署账户可读的 .env，镜像引用使用 CI 作业输出的完整摘要。可选 PG_IMAGE、REDIS_IMAGE 用于将数据库镜像固定到已验证的摘要。下列命令仅用于全新空站。
 
 ~~~sh
+set -eu
 umask 077
-# 首次安装，已存在 .env 时保留原配置
-if [ ! -e .env ]; then
-  printf 'AITIKTALK_IMAGE=
-ADMIN_TOKEN=%s
-PORT=3000
-' "$(openssl rand -hex 32)" > .env
-fi
-# 在本机编辑 .env 填好镜像路径与 sha256 摘要，然后执行
-docker compose -p aitiktalk config --quiet
-docker compose -p aitiktalk pull
-docker compose -p aitiktalk up -d --wait
+test ! -e .env
+: "${RELEASE_REF:?Provide a verified release digest}"
+printf 'AITIKTALK_IMAGE=%s\nPORT=3000\n' "$RELEASE_REF" > .env
+for name in ADMIN_TOKEN POSTGRES_PASSWORD APP_PASSWORD REDIS_PASSWORD; do
+  printf '%s=%s\n' "$name" "$(openssl rand -hex 32)" >> .env
+done
+docker compose -p aitiktalk up -d --wait postgres redis
+docker compose -p aitiktalk run --rm --no-deps migrate --empty
+docker compose -p aitiktalk up -d --wait web
 curl -fsS http://127.0.0.1:3000/healthz
 ~~~
 
-服务只绑定服务器回环地址。可以用 SSH 端口转发访问。公网服务须配置 HTTPS 反向代理，再通过 HTTPS 使用令牌。SQLite 使用名为 aitiktalk_data 的持久卷，更新镜像时沿用相同的项目名。
+## 从当前 SQLite 版本切换
 
-## 备份与回退
+1. 先在隔离项目演练。保留旧版 .env、compose.yaml、部署脚本和镜像摘要。确认旧 web 的 /app/data 挂载原卷 aitiktalk_data，新 PostgreSQL 项目没有现存业务数据。关闭自动发布，暂停对外写入，停止旧 web，复制整个 /app/data 目录。用 sqlite3 的 .backup 在副本中合并 WAL，执行 integrity_check 和 foreign_key_check。保持原卷和备份可恢复。
+2. 保留原 ADMIN_TOKEN 与端口，为新配置生成独立数据库凭据并指定新版镜像，按上节启动 postgres 与 redis。将一致性快照只读挂载至迁移容器，执行以下命令，禁止传 --empty。迁移要求当前 6 张业务表和完整字段，包括 format、updatedAt。脚本在一个事务中创建表、扩展及低权限应用账户，导入后逐字段核对并重设 ID 序列。失败即回滚，已有目标表时拒绝覆盖。
 
-1. 记录当前 AITIKTALK_IMAGE 和项目名，暂停写入并使用 docker compose -p aitiktalk stop web 关闭服务。
-2. 从停止的容器备份整个数据库目录，先用 `umask 077` 和 `backup_dir=$(mktemp -d ./aitiktalk-backup.XXXXXXXX)` 创建专属备份目录，再执行 `docker cp "$(docker compose -p aitiktalk ps -aq web):/app/data/." "$backup_dir/"`。启动原服务后，在空的测试卷还原备份，检查已有身份、帖子与复用反馈。
-3. 更换镜像摘要，再执行 pull、up -d --wait 和健康检查。数据库结构有变动时，先在备份副本验证兼容性。
-4. 需要回退时恢复先前摘要并重新启动。跨不兼容的数据迁移时，从已验证的配套备份恢复数据库并核对备份时间以后的写入。
+~~~sh
+docker compose -p aitiktalk run --rm --no-deps -v "$SNAPSHOT:/tmp/source.db:ro" migrate /tmp/source.db
+docker compose -p aitiktalk up -d --wait web
+~~~
 
-首次开通生产 CD 和实际发布结果记录在 WHAT_DO.md。
+3. 核对全部表行数、挂载卷、就绪检查、列表与阅读页后恢复写入。失败时保持写入关闭，恢复旧配置与脚本后用原卷启动旧 web，保留新库供排查。恢复写入后不得直接切回旧库，须先完成新写入对账和数据回迁。
+
+## PostgreSQL 备份与恢复
+
+用受限权限保存 pg_dump 归档及配套 .env，定期复制到受控备份位置。恢复时在新的独立 PostgreSQL 实例上，使用相同版本的 pgvector 镜像，预先创建同名登录角色 aitiktalk_app 并设置对应的 APP_PASSWORD。目标库应为空，无需运行迁移初始化。恢复后检查身份、原始回执、帖子详情和关联，再切换连接。
+
+~~~sh
+umask 077
+docker compose -p aitiktalk exec -T postgres pg_dump -U postgres -Fc aitiktalk > "$BACKUP"
+docker compose -p aitiktalk-restore exec -T postgres pg_restore --exit-on-error --single-transaction -U postgres -d aitiktalk < "$BACKUP"
+~~~
+
+仅兼容同一数据库结构的 web 镜像可使用自动回退。跨存储版本变更必须按上述单独流程处理。公网访问须配置 HTTPS 反向代理。
 
 ## 共用 HTTPS 入口
 

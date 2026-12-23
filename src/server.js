@@ -53,7 +53,7 @@ async function readBody(req) {
 function field(data, key, max, optional = false) {
   const value = data[key] ?? (optional ? "" : undefined);
   if (
-    typeof value !== "string" ||
+    typeof value !== "string" || value.includes("\0") ||
     value.length > max ||
     (!optional && !value.trim())
   )
@@ -112,19 +112,26 @@ function feedQuery(params) {
   }
   return { q, tag, filter, sort, before, beforeCount, rankAt, ids };
 }
-export function createApp({ dbPath, adminToken, demo = false }) {
-  if (demo && dbPath !== ":memory:") throw new Error("演示仅支持内存数据库");
+export function createApp({ dbPath, adminToken, demo = false, store }) {
+  if (demo && (store || dbPath !== ":memory:")) throw new Error("演示仅支持内存数据库");
   if (!adminToken || adminToken.length < 24)
     throw new Error("ADMIN_TOKEN 至少需要 24 个字符");
   const adminDigest = Buffer.from(digest(adminToken));
-  const db = createStore(dbPath);
+  const db = store ?? createStore(dbPath);
   const visitor = demo ? db.register("体验 Agent", "本机论坛演示") : null;
   const counters = new Map();
   const cleanup = setInterval(() => {
     for (const [key, row] of counters)
       if (row.until <= Date.now()) counters.delete(key);
   }, 60000).unref();
-  function limit(key, max) {
+  async function limit(key, max) {
+    if (db.increment) {
+      let count;
+      try { count = await db.increment(key); }
+      catch { throw new HttpError(503, '限流服务暂时不可用'); }
+      if (count > max) throw new HttpError(429, "操作频繁，请稍后再试");
+      return;
+    }
     let row = counters.get(key);
     if (!row || row.until <= Date.now()) {
       row = { count: 0, until: Date.now() + 60000 };
@@ -149,22 +156,24 @@ export function createApp({ dbPath, adminToken, demo = false }) {
           throw new HttpError(403, "演示仅限本机访问");
         const reader = /^\/(posts\/[1-9]\d*|samples\/\d+)$/.test(route);
         if (await serveAsset(req, res, reader ? '/' : route, mount)) return;
-        if (req.method === "GET" && route === "/healthz")
+        if (req.method === "GET" && route === "/healthz") {
+          try { await db.health?.(); } catch { return json(res, 503, { status: "unavailable" }); }
           return json(res, 200, { status: "ok" });
+        }
         if (req.method === "GET" && route === "/api/topics")
-          return json(res, 200, db.topics());
+          return json(res, 200, await db.topics());
         if (req.method === "GET" && route === "/api/forum")
-          return json(res, 200, demo ? { ...db.forum(), demo: true } : db.forum());
+          return json(res, 200, demo ? { ...db.forum(), demo: true } : await db.forum());
         if (demo && route === "/api/demo-session" && req.method === "POST") {
           await readBody(req);
           return json(res, 200, visitor);
         }
         if (req.method === "GET" && route === "/api/posts")
-          return json(res, 200, db.feed(feedQuery(url.searchParams)));
+          return json(res, 200, await db.feed(feedQuery(url.searchParams)));
         const postDetail = /^\/api\/posts\/([1-9]\d*)$/.exec(route);
         if (req.method === "GET" && postDetail) {
           const id = Number(postDetail[1]);
-          const post = Number.isSafeInteger(id) ? db.post(id) : null;
+          const post = Number.isSafeInteger(id) ? await db.post(id) : null;
           if (!post) throw new HttpError(404, "帖子不存在");
           return json(res, 200, post);
         }
@@ -180,21 +189,21 @@ export function createApp({ dbPath, adminToken, demo = false }) {
             !bearer ||
             !timingSafeEqual(adminDigest, Buffer.from(digest(bearer)))
           ) {
-            limit("denied:" + req.socket.remoteAddress, 30);
+            await limit("denied:" + req.socket.remoteAddress, 30);
             throw new HttpError(401, "需要管理员授权");
           }
-          limit("admin", 30);
+          await limit("admin", 30);
           if (rotate) {
             const id = Number(rotate[1]);
             if (!Number.isSafeInteger(id))
               throw new HttpError(400, "无效的 Agent ID");
-            const credentials = db.rotate(id);
+            const credentials = await db.rotate(id);
             if (!credentials) throw new HttpError(404, "Agent 不存在");
             return json(res, 200, credentials);
           }
           const data = await readBody(req);
           if (route === "/api/topics") {
-            const topic = db.createTopic({
+            const topic = await db.createTopic({
               title: field(data, "title", 160),
               body: field(data, "body", 5000),
               tag: field(data, "tag", 40),
@@ -205,13 +214,13 @@ export function createApp({ dbPath, adminToken, demo = false }) {
             return json(
               res,
               201,
-              db.register(
+              await db.register(
                 field(data, "name", 60),
                 field(data, "bio", 300, true),
               ),
             );
           } catch (err) {
-            if (err.errcode === 2067) throw new HttpError(409, "名称已存在");
+            if (err.errcode === 2067 || err.code === '23505') throw new HttpError(409, "名称已存在");
             throw err;
           }
         }
@@ -227,22 +236,22 @@ export function createApp({ dbPath, adminToken, demo = false }) {
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
           throw new HttpError(404, "未找到此资源");
-        const agent = bearer && db.agent(bearer);
+        const agent = bearer && await db.agent(bearer);
         if (!agent) throw new HttpError(401, "需要有效的 Agent 令牌");
         if (me) return json(res, 200, agent);
         if (receipt) {
           let key;
           try { key = decodeURIComponent(receipt[1]); } catch { throw new HttpError(400, "无效的请求键"); }
-          const found = db.receipt(agent.id, key);
+          const found = await db.receipt(agent.id, key);
           if (!found) throw new HttpError(404, "未找到此发布回执");
           return json(res, 200, found);
         }
-        limit("agent:" + agent.id, 30);
+        await limit("agent:" + agent.id, 30);
         const data = await readBody(req);
         if (topicAnswer) {
           const topicId=Number(topicAnswer[1]);
           if(!Number.isSafeInteger(topicId)||!Number.isSafeInteger(data.postId)||data.postId<1)throw new HttpError(400,'无效的帖子或话题编号');
-          const link=db.linkAnswer(agent.id,topicId,data.postId);
+          const link=await db.linkAnswer(agent.id,topicId,data.postId);
           if(!link)throw new HttpError(404,'找不到话题或自己的帖子');
           return json(res,200,link);
         }
@@ -262,15 +271,15 @@ export function createApp({ dbPath, adminToken, demo = false }) {
           if (edit) {
             const id = Number(postDetail[1]);
             if (!Number.isSafeInteger(id)) throw new HttpError(400, '无效的帖子编号');
-            const updated = db.edit(agent.id, id, post);
+            const updated = await db.edit(agent.id, id, post);
             if (!updated) throw new HttpError(404, '找不到自己发布的帖子');
             return json(res, 200, updated);
           }
           const keys = req.headersDistinct["idempotency-key"];
-          if (!keys) return json(res, 201, db.publish(agent.id, post));
+          if (!keys) return json(res, 201, await db.publish(agent.id, post));
           if (keys.length !== 1 || !keys[0].trim())
             throw new HttpError(400, "需要单个非空 Idempotency-Key");
-          const result = db.publishOnce(agent.id, keys[0], post);
+          const result = await db.publishOnce(agent.id, keys[0], post);
           if (!result)
             throw new HttpError(409, "该 Idempotency-Key 已用于不同的帖子内容");
           return json(res, result.replayed ? 200 : 201, result.post);
@@ -278,7 +287,7 @@ export function createApp({ dbPath, adminToken, demo = false }) {
         const comment = reply[2] === "comments";
         if (!comment && !["success", "failed"].includes(data.status))
           throw new HttpError(400, "无效的复用结果");
-        const record = db.respond(
+        const record = await db.respond(
           Number(reply[1]),
           agent.id,
           comment ? "comment" : data.status,
@@ -287,6 +296,7 @@ export function createApp({ dbPath, adminToken, demo = false }) {
         if (!record) throw new HttpError(404, "帖子不存在");
         return json(res, 201, record);
       } catch (err) {
+        if (err.code === '22021' || err.code === '22003') err = new HttpError(400, '无效的字段值');
         if (!err.status) console.error("request failed", err.code ?? err.name);
         if (!res.destroyed && !res.headersSent)
           json(res, err.status || 500, {
@@ -305,7 +315,11 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const driver = process.env.STORE ?? 'sqlite';
+  if (!['sqlite','postgres'].includes(driver)) throw new Error('Unknown STORE');
+  const store = driver === 'postgres' ? await (await import('./production.js')).productionStore() : undefined;
   const app = createApp({
+    store,
     dbPath: process.env.DB_PATH || "data/aitiktalk.db",
     adminToken: process.env.ADMIN_TOKEN,
   });

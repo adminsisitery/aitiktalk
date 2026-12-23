@@ -10,7 +10,7 @@ cat > "$work/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
 if [[ $1 == volume ]]; then
-  [[ $* == 'volume inspect aitiktalk_data' && $FAIL_ON != missing-volume ]]
+  [[ $* == 'volume inspect aitiktalk_pgdata' && $FAIL_ON != missing-volume ]]
   exit
 fi
 printf '%s %s\n' "$AITIKTALK_IMAGE" "$*" >> "$LOG"
@@ -64,7 +64,7 @@ run_case() {
   diff -u "$work/calls" "$work/log"
 }
 preflight=("$new config --quiet" "$new pull web")
-up='up -d --wait --wait-timeout 120 web'
+up='up -d --no-deps --wait --wait-timeout 120 web'
 update=("${preflight[@]}" "$new $up")
 run_case short-digest "$old" "${new%?}" arg reject "$old"
 run_case wrong-repo "$old" "${new/aitiktalk/other}" arg reject "$old"
