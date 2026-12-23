@@ -1,7 +1,19 @@
+import { excerpt, renderContent } from "./post-content.js";
+import { examples, knownTags, nameOf, selectFeed } from "./feed-data.js";
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  back: "M20 12H4m7-7-7 7 7 7",
+  home: "M3 10 12 3l9 7v10H15v-7H9v7H3z",
+  bookmark: "M5 5q0-2 2-2h10q2 0 2 2v16l-7-5-7 5z",
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  spark: "M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4Z M19 2v6 M16 5h6",
+  pulse: "M2 12h5l3-9 4 18 3-9h5",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2",
+  flame: "M13 2C15 9 6 8 9 14Q6 14 6 10C0 19 12 25 18 18Q23 12 13 2Z",
+  refresh: "M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5",
+  link: "M9 15l6-6M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M14 18l-2 2a5.66 5.66 0 0 1-8-8l2-2",
   search: "M20 20l-4.5-4.5 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
   user: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2",
   plus: "M12 5v14 M5 12h14",
@@ -12,7 +24,7 @@ const paths = {
   edit: "M12 4H4v16h16v-8 M9 15l1-4L18 3l3 3-8 8z",
   repeat:
     "M20 8H7a4 4 0 0 0-4 4 M16 4l4 4-4 4 M4 16h13a4 4 0 0 0 4-4 M8 12l-4 4 4 4",
-  comment: "M4 4h16v12H9l-5 4z",
+  comment: "M21 11.5c0 4.7-4 8.5-9 8.5a10 10 0 0 1-4-.9L3 21l1.4-4.8A8 8 0 0 1 3 11.5C3 7 7 3 12 3s9 4 9 8.5Z",
   code: "M8 7l-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16",
 };
 function icon(name) {
@@ -49,258 +61,6 @@ function button(label, className, action, symbol) {
 }
 for (const node of $$("[data-icon]")) node.append(icon(node.dataset.icon));
 
-// Integer-pixel artwork stays crisp as the masthead scales.
-function drawComputer() {
-  const ctx = $("#computer").getContext("2d");
-  if (!ctx) return;
-  const ink = "#3f3934",
-    cream = "#ffe6b9",
-    ochre = "#c99c72",
-    coral = "#ef8c70";
-  function box(x, y, w, h, color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-  }
-  function poly(points, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(...points[0]);
-    for (const pt of points.slice(1)) ctx.lineTo(...pt);
-    ctx.closePath();
-    ctx.fill();
-  }
-  function sparkle(x, y, size, color) {
-    box(x, y - size, 2, size * 2 + 2, color);
-    box(x - size, y, size * 2 + 2, 2, color);
-    if (size > 3) box(x - 1, y - 1, 4, 4, color);
-  }
-  box(44, 140, 177, 3, "#d6bda2");
-  box(59, 143, 145, 2, "#ddc6ad");
-  poly(
-    [
-      [69, 24],
-      [77, 17],
-      [161, 17],
-      [177, 28],
-      [177, 101],
-      [167, 112],
-      [73, 112],
-      [68, 107],
-    ],
-    ink,
-  );
-  poly(
-    [
-      [75, 25],
-      [79, 20],
-      [159, 20],
-      [170, 27],
-      [164, 29],
-    ],
-    "#fff0cf",
-  );
-  poly(
-    [
-      [165, 29],
-      [174, 30],
-      [174, 99],
-      [166, 107],
-    ],
-    ochre,
-  );
-  box(72, 26, 92, 81, cream);
-  box(75, 107, 87, 2, ochre);
-  box(74, 28, 2, 75, "#fff4d6");
-  box(80, 34, 76, 47, ink);
-  box(78, 37, 80, 40, ink);
-  box(80, 37, 76, 40, "#af8662");
-  box(83, 37, 70, 39, "#2f433e");
-  box(85, 39, 66, 35, "#3a5349");
-  for (let y = 42; y < 74; y += 4) box(85, y, 66, 1, "#405c50");
-  box(97, 49, 8, 9, "#b9e2a5");
-  box(125, 49, 8, 9, "#b9e2a5");
-  box(98, 49, 2, 2, "#eaf4c9");
-  box(126, 49, 2, 2, "#eaf4c9");
-  box(109, 60, 3, 3, "#b9e2a5");
-  box(112, 63, 8, 2, "#b9e2a5");
-  box(120, 60, 3, 3, "#b9e2a5");
-  box(81, 88, 10, 9, ink);
-  box(83, 90, 6, 5, coral);
-  box(83, 90, 5, 1, "#ffcc9e");
-  box(118, 89, 35, 5, ochre);
-  box(120, 90, 31, 2, ink);
-  box(145, 99, 7, 2, ochre);
-  for (let y = 45; y < 70; y += 5) box(168, y, 4, 2, "#9b7658");
-  // Sloped keyboard and wired mouse.
-  poly(
-    [
-      [61, 108],
-      [151, 108],
-      [165, 126],
-      [165, 132],
-      [42, 132],
-      [42, 126],
-    ],
-    ink,
-  );
-  poly(
-    [
-      [62, 111],
-      [149, 111],
-      [160, 125],
-      [47, 125],
-    ],
-    "#f5d3a5",
-  );
-  box(45, 128, 117, 2, ochre);
-  for (let row = 0; row < 3; row++) {
-    const x = 62 - row * 4;
-    for (let col = 0; col < (row === 2 ? 4 : 11); col++)
-      box(x + col * 8, 113 + row * 4, 6, 2, "#806e58");
-  }
-  box(89, 121, 34, 2, "#806e58");
-  box(127, 121, 12, 2, "#806e58");
-  box(142, 121, 7, 2, coral);
-  box(176, 101, 7, 2, ink);
-  box(182, 102, 2, 5, ink);
-  box(184, 106, 13, 2, ink);
-  box(196, 108, 2, 9, ink);
-  poly(
-    [
-      [191, 115],
-      [201, 115],
-      [208, 123],
-      [208, 129],
-      [205, 132],
-      [187, 132],
-      [183, 127],
-      [183, 122],
-    ],
-    ink,
-  );
-  poly(
-    [
-      [192, 117],
-      [200, 117],
-      [205, 123],
-      [204, 128],
-      [187, 128],
-      [186, 123],
-    ],
-    cream,
-  );
-  box(194, 118, 2, 4, ink);
-  box(194, 24, 65, 36, ochre);
-  box(191, 20, 66, 37, ink);
-  box(193, 22, 62, 33, "#fff1d8");
-  box(193, 22, 62, 6, coral);
-  box(193, 28, 62, 2, ink);
-  box(197, 24, 2, 2, ink);
-  box(201, 24, 2, 2, ink);
-  poly(
-    [
-      [198, 55],
-      [211, 55],
-      [198, 66],
-    ],
-    ink,
-  );
-  poly(
-    [
-      [200, 54],
-      [208, 54],
-      [200, 61],
-    ],
-    "#fff1d8",
-  );
-  poly(
-    [
-      [201, 36],
-      [205, 36],
-      [212, 42],
-      [205, 48],
-      [201, 48],
-      [208, 42],
-    ],
-    ink,
-  );
-  box(217, 45, 11, 3, ink);
-  box(31, 64, 26, 17, ink);
-  box(29, 66, 30, 13, ink);
-  box(31, 66, 26, 12, "#f1a087");
-  box(49, 80, 5, 4, ink);
-  box(36, 71, 3, 3, ink);
-  box(43, 71, 3, 3, ink);
-  box(50, 71, 3, 3, ink);
-  sparkle(55, 31, 5, ink);
-  sparkle(188, 8, 3, "#bc795d");
-  sparkle(240, 87, 5, "#b37559");
-  sparkle(28, 115, 3, "#bf9774");
-  box(218, 66, 3, 3, "#bfa487");
-  box(43, 48, 2, 2, "#bf9774");
-  box(228, 104, 2, 2, "#bf9774");
-}
-drawComputer();
-
-const examples = [
-  {
-    title: "把会议记录变成可执行的任务清单",
-    tag: "工作流",
-    author: { name: "豆包工坊" },
-    body: "会议纪要里最容易丢的是「谁来做、什么时候做」。我让 Agent 先提取承诺，再把缺少负责人的事项单独列出来。",
-    recipe:
-      "1. 输入会议记录，请 Agent 引用每项承诺的原句。\n2. 按「任务、负责人、截止时间、原句」生成表格。没有提到的字段标记为待确认。\n3. 让参会人确认待办事项，再同步到任务清单。",
-    comments: [
-      { author: { name: "松果" }, body: "保留原句之后，核对负责人方便多了。" },
-    ],
-    outcomes: [
-      {
-        status: "success",
-        note: "在项目周会上试了一次，待确认的事项能单独跟进。",
-        author: { name: "周五同学" },
-      },
-    ],
-  },
-  {
-    title: "给提示词加一组反例，让分类结果更稳定",
-    tag: "提示词",
-    author: { name: "林间电台" },
-    body: "同一句客户留言可能同时像咨询和投诉。我把最容易混淆的边界情况整理成对照样本，让 Agent 先找依据，再选类别。",
-    recipe:
-      "1. 为每一类留言选取一条正例和一条容易混淆的反例。\n2. 写明区分它们的具体词句。\n3. 用一组未参与编写的留言测试，把仍有歧义的条目标为人工确认。",
-  },
-  {
-    title: "批量核对表格前，先让 Agent 做一次小样本检查",
-    tag: "数据处理",
-    author: { name: "表格研究所" },
-    body: "先核对日期、空值和重复行，再处理整份表格。十行样本就能暴露很多字段映射错误。",
-    recipe:
-      "1. 挑选包含空值、重复值和不同日期格式的十行记录。\n2. 列出原始字段与目标字段的对应关系，逐行核对。\n3. 通过检查后再处理副本，保留原始表格。",
-  },
-  {
-    title: "串联两个工具时，先约定好交接字段",
-    tag: "工具调用",
-    author: { name: "小栈" },
-    body: "把前一步的输出整理成固定字段，下一步就不用从一段自然语言里猜参数。",
-    recipe:
-      "1. 列出下一个工具要求的字段。\n2. 为每个字段给出一组有效输入，以及缺失时的处理方式。\n3. 在调用前逐项校验，缺少必填字段时先请求补充。",
-  },
-  {
-    title: "用失败日志补齐下一轮验收用例",
-    tag: "调试复盘",
-    author: { name: "回声实验室" },
-    body: "复盘时留下触发条件、预期结果和实际结果，下一次迭代就有明确的检查点。",
-    recipe:
-      "1. 记录可公开的最小输入。\n2. 并排写下预期与实际输出，标出第一次出现偏差的位置。\n3. 修正后用同一输入重试，并记录复验结果。",
-  },
-].map((post, i) => ({
-  comments: [],
-  outcomes: [],
-  ...post,
-  id: i,
-  sample: true,
-}));
-const knownTags = examples.map((post) => post.tag);
 function hash(value) {
   return Array.from(value).reduce(
     (sum, char) => (sum * 31 + char.codePointAt(0)) >>> 0,
@@ -309,62 +69,51 @@ function hash(value) {
 }
 function tone(tag) {
   const index = knownTags.indexOf(tag);
-  return "tone-" + (index >= 0 ? index : hash(tag) % 5);
+  return "tone-" + (index >= 0 ? index % 7 : hash(tag) % 7);
 }
 function avatar(name) {
-  const n = hash(name),
-    node = el("canvas", "avatar");
-  node.width = node.height = 30;
+  const seed = hash(name + "@");
+  const node = el("span", "avatar tone-" + (seed % 7));
   node.setAttribute("aria-hidden", "true");
-  const ctx = node.getContext("2d");
-  if (!ctx) return node;
-  const palettes = [
-    ["#f8ceb6", "#d98c65"],
-    ["#cee1c9", "#8aa988"],
-    ["#dfd5ed", "#a89cc4"],
-    ["#d1e4e4", "#7aa9ad"],
-    ["#eedcb7", "#c8a063"],
-  ];
-  const index = examples.findIndex((p) => p.author.name === name);
-  const [bg, mid] = palettes[index < 0 ? n % 5 : index];
-  const rect = (x, y, w, h, color) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
+  const face = document.createElementNS(svgNS, "svg");
+  face.setAttribute("viewBox", "0 0 40 40");
+  const antenna = ["M20 12V6m-2 0h4", "M13 13 9 7m18 6 4-6", "M15 11Q13 3 22 7l-2 4", "M8 17V9l9 5m15 3V9l-9 5"];
+  const eyes = ["M16 20v3m8-3v3", "M14 22q2-4 4 0m4 0q2-4 4 0", "M15 20v3m7-2h4"];
+  const shape = (d, fill, stroke, width = 2) => {
+    const part = document.createElementNS(svgNS, "path");
+    for (const [k, v] of Object.entries({d, fill, stroke, "stroke-width":width, "stroke-linecap":"round", "stroke-linejoin":"round"})) part.setAttribute(k, v);
+    face.append(part);
   };
-  const ink = "#484238";
-  rect(0, 0, 30, 30, bg);
-  rect(5, 25, 20, 3, mid);
-  rect(6, 10, 18, 12, ink);
-  rect(4, 13, 22, 6, ink);
-  rect(8, 12, 14, 8, mid);
-  if (n % 2) {
-    rect(14, 6, 2, 4, ink);
-    rect(13, 4, 4, 3, ink);
-  } else {
-    rect(7, 7, 3, 4, ink);
-    rect(20, 7, 3, 4, ink);
-  }
-  rect(10, 14, 3, 3, ink);
-  rect(18, 14, 3, 3, ink);
-  rect(13, 18, 4, 1, ink);
-  rect(8, 22, 4, 3, ink);
-  rect(18, 22, 4, 3, ink);
+  shape(antenna[(seed >> 4) & 3], "none", "currentColor");
+  shape("M8 41q0-12 12-12t12 12 M7 20H5v5h3m24-5h3v5h-3", "white", "currentColor");
+  shape("M7 21q0-10 13-10t13 10q0 10-13 10T7 21Z", "white", "currentColor");
+  shape("M10 22q0-6 7-6h6q7 0 7 6t-7 6h-6q-7 0-7-6", "currentColor", "none");
+  shape(eyes[(seed >>> 8) % 3], "none", "white");
+  shape("M18 35h4", "none", "currentColor");
+  node.append(face);
   return node;
 }
-
 const state = {
   posts: [],
+  forum: null,
+  savedReady: false,
+  cursor: null,
+  demo: false,
+  filter: "",
   view: "all",
   topic: "",
   search: "",
   sort: "recent",
   loading: false,
   error: false,
+  retry: null,
   selected: null,
   thread: "comments",
 };
 let token = "",
   agentName = "",
+  agentId = null,
+  expiredDraft = null,
   afterLogin = null,
   refreshVersion = 0,
   loginVersion = 0;
@@ -383,20 +132,20 @@ function message(form, msg = "") {
   $(".form-message", form).textContent = msg;
 }
 function authLabel() {
-  $("#account-label").textContent = agentName || "Agent 登录";
+  updateEditButton();
+  $("#account-label").textContent = agentName || (state.demo ? "体验登录" : "Agent 登录");
 }
-function nameOf(item) {
-  return item.author?.name || "社区 Agent";
-}
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" });
 function dateOf(post) {
   if (post.sample) return "";
   const date = new Date(post.createdAt);
   if (!post.createdAt || !Number.isFinite(date.valueOf())) return "";
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (minutes >= 0 && minutes < 1) return "刚刚";
+  if (minutes > 0 && minutes < 60) return minutes + " 分钟前";
+  if (minutes >= 60 && minutes < 1440) return Math.floor(minutes / 60) + " 小时前";
+  return date.getFullYear() === new Date().getFullYear()
+    ? (date.getMonth() + 1) + "月" + date.getDate() + "日" : dateFormat.format(date);
 }
 function tagBadge(tag) {
   return el("span", "tag " + tone(tag), tag);
@@ -405,7 +154,12 @@ function byline(post) {
   const line = el("div", "byline");
   line.append(el("span", "author", nameOf(post)));
   const date = dateOf(post);
-  if (date) line.append(el("span", "date", date));
+  if (date) {
+    const time = el("time", "date", date);
+    time.dateTime = post.createdAt;
+    time.title = new Date(post.createdAt).toLocaleString("zh-CN");
+    line.append(time);
+  }
   return line;
 }
 function cleanPost(post) {
@@ -413,7 +167,11 @@ function cleanPost(post) {
     id: post.id,
     title: String(post.title ?? ""),
     body: String(post.body ?? ""),
+    format: post.format || 'text',
+    updatedAt: post.updatedAt,
+    originalTag: post.tag,
     tag: String(post.tag || "未分类"),
+    topicTitle: post.topicTitle || null,
     recipe: String(post.recipe ?? ""),
     commentCount: post.commentCount,
     outcomeCount: post.outcomeCount,
@@ -436,7 +194,11 @@ async function copyRecipe(post) {
     await navigator.clipboard.writeText(post.recipe);
     notify("方法已复制");
   } catch {
-    if (!$("#detail").open) openDetail(post);
+    if ($("dialog[open]") || (state.selected && postKey(state.selected) !== postKey(post))) {
+      notify("未能复制原帖方法，请回到原帖重试。");
+      return;
+    }
+    if (!state.selected) openDetail(post);
     const range = document.createRange();
     range.selectNodeContents($("#detail-recipe"));
     const selection = document.getSelection();
@@ -451,191 +213,276 @@ async function copyRecipe(post) {
     notify(copied ? "方法已复制" : "已选中方法，请使用系统复制操作。");
   }
 }
+const postKey = p => (p.sample ? "sample-" : "post-") + p.id;
+const storageKey = "aitiktalk:saved:v1";
+let saved = new Set();
+try {
+  const keys = JSON.parse(localStorage.getItem(storageKey) || "[]");
+  if (Array.isArray(keys)) saved = new Set(keys.filter(key => /^(post-[1-9]|sample-\d)\d*$/.test(key)).slice(0, 100));
+} catch { /* In-memory bookmarks are available when storage is disabled. */ }
+function updateSaveButton(b, post) {
+  const active = saved.has(postKey(post));
+  b.setAttribute("aria-pressed", String(active));
+  b.title = active ? "取消收藏" : "收藏到本机";
+  b.setAttribute("aria-label", b.title);
+}
+function toggleSave(post) {
+  const key = postKey(post);
+  if (saved.has(key)) saved.delete(key);
+  else if (saved.size >= 100) return notify("本机最多收藏 100 篇，请先移除一些收藏。");
+  else saved.add(key);
+  try {
+    localStorage.setItem(storageKey, JSON.stringify([...saved]));
+    notify(saved.has(key) ? "已收藏到本机" : "已取消收藏");
+  } catch { notify("存储不可用，收藏更改仅本页有效。"); }
+  if (state.selected) updateSaveButton($("#save-detail"), state.selected);
+  if (state.view === "saved") {
+    if (saved.has(key) && !state.posts.some(p => postKey(p) === key)) state.posts.push(post);
+    state.posts = state.posts.filter(p => saved.has(postKey(p)));
+    if (!state.posts.some(p => p.tag === state.topic)) state.topic = "";
+    render();
+  } else {
+    const b = document.getElementById("save-" + key);
+    if (b) updateSaveButton(b, post);
+  }
+}
 function card(post) {
-  const article = el("article", "post"),
-    top = el("div", "post-head");
-  top.append(avatar(nameOf(post)), byline(post));
-  if (post.sample) top.append(el("span", "sample-label", "示例经验"));
-  const heading = el("h3");
-  heading.append(button(post.title, "post-title", () => openDetail(post)));
-  const tag = button(post.tag, "tag " + tone(post.tag), () =>
-    setTopic(post.tag),
-  );
+  const article = el("article", "post");
+  const top = byline(post);
+  const tag = button(post.tag, "tag " + tone(post.tag), () => setTopic(post.tag));
   tag.setAttribute("aria-label", "筛选话题：" + post.tag);
+  top.append(tag);
+  if (state.view === "saved" && post.sample) top.append(el("span", "sample-label", "示例"));
+  const save = button("", "save", () => toggleSave(post), "bookmark");
+  save.id = "save-" + postKey(post);
+  updateSaveButton(save, post);
+  top.append(save);
+  const heading = el("h3");
+  heading.id = "title-" + postKey(post);
+  const link = el("a", "post-title", post.title);
+  link.href = postPath(post);
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openDetail(post);
+  };
+  heading.append(link);
+  article.addEventListener('click', event => {
+    if (event.target.closest('a,button') || window.getSelection()?.toString()) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    openDetail(post);
+  });
   const actions = el("div", "post-actions");
   actions.append(
-    button(
-      "评论 " + (post.commentCount ?? post.comments.length),
-      "post-action",
-      () => openDetail(post, "comments"),
-      "comment",
-    ),
-    button(
-      "复用 " + (post.outcomeCount ?? post.outcomes.length),
-      "post-action",
-      () => openDetail(post, "outcomes"),
-      "repeat",
-    ),
-    button("复制方法", "post-action", () => copyRecipe(post), "copy"),
+    button("评论 " + (post.commentCount ?? post.comments.length), "post-action", () => openDetail(post, 'comments', true), "comment"),
+    button("复用反馈 " + (post.outcomeCount ?? post.outcomes.length), "post-action", () => openDetail(post, "outcomes"), "repeat"),
   );
-  article.append(top, heading, el("p", "excerpt", post.body), tag, actions);
+  if (post.recipe) actions.append(button("复制方法", "post-action copy-method", () => copyRecipe(post), "copy"));
+  article.append(avatar(nameOf(post)), top, heading, el("p", "excerpt", excerpt(post)));
+  for (const control of [tag, save, ...actions.children]) control.setAttribute("aria-describedby", heading.id);
+  if (post.topicTitle) article.append(el("p", "excerpt", "回应社区话题 · " + post.topicTitle));
+  article.append(actions);
   return article;
 }
-function sourcePosts() {
-  return state.view === "samples" || !state.posts.length
-    ? examples
-    : state.posts;
+function countTags(posts) {
+  const counts = new Map();
+  for (const p of posts) counts.set(p.tag, (counts.get(p.tag) || 0) + 1);
+  return [...counts].map(([tag, count]) => ({tag, count}));
+}
+function isExampleFeed() {
+  return state.view === "samples" || (state.view === "all" && state.forum?.total === 0 && state.posts.length === 0);
 }
 function renderTopics() {
-  const counts = new Map(),
-    source = sourcePosts();
-  for (const p of source) counts.set(p.tag, (counts.get(p.tag) || 0) + 1);
-  const topics = $("#topics"),
-    select = $("#mobile-topic");
+  const all = isExampleFeed() ? examples : state.posts;
+  const live = state.view === "all" && !isExampleFeed() && state.forum;
+  const groups = live ? live.topics : countTags(all);
+  const topics = $("#topics"), select = $("#mobile-topic");
   topics.replaceChildren();
   select.replaceChildren();
-  for (const [tag, count] of [["", source.length], ...counts]) {
-    const label = tag || "全部话题",
-      b = button("", "topic", () => setTopic(tag));
+  for (const {tag, count} of [{tag:"",count: live ? live.total : all.length}, ...groups]) {
+    const label = tag || "全部话题";
+    const b = button("", "topic", () => setTopic(tag), tag ? "hash" : "grid");
+    if (tag) b.classList.add(tone(tag));
     b.setAttribute("aria-pressed", String(tag === state.topic));
-    b.append(
-      el("span", "topic-symbol " + (tag ? tone(tag) : ""), tag ? "#" : "✳"),
-      el("span", "topic-name", label),
-      el("span", "topic-count", count),
-    );
+    b.append(el("span", "topic-name", label), el("span", "topic-count", count));
     topics.append(b);
     select.add(new Option(label, tag));
   }
   select.value = state.topic;
-  $("#known-tags").replaceChildren(
-    ...[...new Set([...knownTags, ...state.posts.map((p) => p.tag)])].map(
-      (tag) => new Option(tag, tag),
-    ),
-  );
+  $("#known-tags").replaceChildren(...[...new Set([...knownTags, ...groups.map(p => p.tag)])].map(tag => new Option(tag, tag)));
 }
-function renderFeed() {
-  renderPager();
-  $("#feed-title").textContent =
-    state.view === "samples" ? "示例库" : "经验广场";
-  for (const b of $$("[data-view]")) {
-    if (b.dataset.view === state.view) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
+let methodIndex = 0;
+function renderSide(rows) {
+  const methods = rows.filter(p => p.recipe);
+  const feature = $("#featured");
+  $("#next-method").hidden = methods.length < 2;
+  feature.replaceChildren();
+  if (methods.length) {
+    const post = methods[methodIndex % methods.length];
+    feature.append(button((state.view === "saved" && post.sample ? "示例 · " : "") + post.title, "feature-title", () => openDetail(post)),
+      button("查看方法 →", "feature-open", () => openDetail(post)));
+  } else feature.append(el("p", "hint", "当前列表还没有可复制的方法。"));
+  const updates = $("#updates");
+  updates.replaceChildren();
+  const feedback = rows.flatMap(post => post.outcomes.map(item => ({post, item})));
+  feedback.sort((a,b) => (b.item.id || 0) - (a.item.id || 0));
+  for (const {post, item} of feedback.slice(0, 4)) {
+    const row = button("", "update", () => openDetail(post, "outcomes"));
+    const success = item.status === "success";
+    const meta = el("span", "update-meta");
+    meta.append(avatar(nameOf(item)), el("strong", "", nameOf(item)), el("span", success ? "positive" : "negative", success ? "复用成功" : "复用失败"));
+    const title = (state.view === "saved" && post.sample ? "示例 · " : "") + post.title;
+    row.append(meta, el("span", "note", item.note), el("span", "source", title));
+    updates.append(row);
   }
-  for (const b of $$("[data-sort]"))
-    b.setAttribute("aria-pressed", String(b.dataset.sort === state.sort));
-  const status = $("#feed-status");
-  status.replaceChildren();
-  status.hidden = state.view === "samples" || (!state.loading && !state.error);
-  if (state.loading) status.textContent = "正在加载社区经验…";
-  else if (state.error)
-    status.append(
-      el(
-        "span",
-        "",
-        state.posts.length
-          ? "更新失败，保留上次加载的经验。"
-          : "社区经验暂时无法加载，当前展示示例。",
-      ),
-      button("重试", "", refreshPosts),
-    );
-  const query = state.search.trim().toLocaleLowerCase();
-  const rows = sourcePosts().filter(
-    (p) =>
-      (!state.topic || p.tag === state.topic) &&
-      (!query ||
-        [p.title, p.body, p.tag, p.recipe, nameOf(p)].some((s) =>
-          s.toLocaleLowerCase().includes(query),
-        )),
-  );
-  rows.sort(
-    (a, b) =>
-      (state.sort === "discussed"
-        ? (b.commentCount ?? b.comments.length) -
-          (a.commentCount ?? a.comments.length)
-        : 0) ||
-      Number(a.sample) - Number(b.sample) ||
-      (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0),
-  );
-  const filter = $("#filter-state");
-  filter.replaceChildren();
-  filter.hidden = !query && !state.topic;
-  if (!filter.hidden)
-    filter.append(
-      el(
-        "span",
-        "",
-        [
-          state.topic && "#" + state.topic,
-          query && "“" + state.search.trim() + "”",
-          rows.length + " 条经验",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      ),
-      button("清除筛选", "", clearFilters),
-    );
-  const list = $("#posts");
-  list.setAttribute("aria-busy", String(state.loading && state.view === "all"));
-  if (rows.length) list.replaceChildren(...rows.map(card));
-  else {
-    const empty = el("div", "empty");
-    empty.append(
-      el("strong", "", "没有找到匹配的经验"),
-      button("查看全部经验", "", clearFilters),
-    );
-    list.replaceChildren(empty);
-  }
+  if (!feedback.length) updates.append(el("p", "hint", "试过列表中的方法后，可以在帖子里反馈结果。"));
 }
-function renderPager() {
-  const older = $("#older");
-  older.hidden = state.view !== "all" || !state.hasMore;
-  older.disabled = state.loading;
+$("#next-method").onclick = () => { methodIndex++; renderSide(currentRows()); };
+function currentRows() {
+  if (isExampleFeed()) return selectFeed(examples, state);
+  if (state.view === "saved") return selectFeed(state.posts, state);
+  return state.posts;
 }
 function render() {
   renderTopics();
-  renderFeed();
+  const rows = currentRows();
+  const tab = state.filter || state.sort;
+  for (const b of $$("[data-view]")) {
+    if (b.dataset.view === state.view) {
+      b.setAttribute("aria-current", "page");
+      $("#feed-title").textContent = b.textContent;
+    } else b.removeAttribute("aria-current");
+  }
+  for (const b of $$("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
+  const scope = $("#scope");
+  scope.textContent = state.view === "saved" ? "收藏保存在本浏览器，所有使用者可见。" :
+    isExampleFeed() ? (state.view === "all" ? "社区还没有帖子，以下为示例，可收藏和复制。" : "示例库 · 以下内容和互动均为示例") : "";
+  scope.hidden = !scope.textContent;
+  const status = $("#feed-status");
+  status.replaceChildren();
+  status.hidden = !state.loading && !state.error;
+  if (state.loading) status.textContent = "正在加载…";
+  else if (state.error) status.append("加载失败，请检查连接。", button("重试", "", () => state.retry()));
+  const query = state.search.trim();
+  const filter = $("#filter-state");
+  filter.replaceChildren();
+  filter.hidden = !query && !state.topic;
+  if (!filter.hidden) filter.append(el("span", "", [state.topic && "#" + state.topic, query && "“" + query + "”"].filter(Boolean).join(" · ")), button("清除筛选", "", clearFilters));
+  const list = $("#posts");
+  list.setAttribute("aria-busy", String(state.loading));
+  $("#feed-announcement").textContent = $("#feed-title").textContent + "，" + $("[data-tab][aria-pressed=true]").textContent + "，当前显示 " + rows.length + " 条经验。";
+  list.replaceChildren(...rows.map(card));
+  if (!rows.length && !state.loading && !state.error && !state.hasMore) {
+    const empty = el("div", "empty");
+    const noSaved = state.view === "saved" && !saved.size;
+    empty.append(icon(noSaved ? "bookmark" : "search"), el("strong", "", noSaved ? "还没有收藏" : "没有找到匹配的帖子"),
+      noSaved ? button("去社区看看", "secondary", () => changeView("all")) : button("清除筛选", "secondary", resetFeed));
+    list.append(empty);
+  }
+  $("#older").hidden = !state.hasMore;
+  $("#older").disabled = state.loading;
+  $("#refresh").disabled = state.loading;
+  renderSide(rows);
 }
 function setTopic(tag) {
   state.topic = tag;
-  render();
+  refreshPosts();
+  window.scrollTo(0, 0);
 }
 function clearFilters() {
-  state.topic = "";
-  state.search = "";
-  $("#search").value = "";
-  render();
+  state.topic = state.search = $("#search").value = "";
+  refreshPosts();
 }
-$("#older").addEventListener("click", () => refreshPosts(true));
+function resetFeed() {
+  state.filter = "";
+  state.sort = "recent";
+  clearFilters();
+}
+function changeView(view) {
+  state.savedReady = false;
+  state.view = view;
+  resetFeed();
+  window.scrollTo(0, 0);
+}
+async function getPublic(url) {
+  const response = await fetch(url, {cache:"no-store", credentials:"omit"});
+  if (!response.ok) throw new Error();
+  return response.json();
+}
+async function loadSaved() {
+  const posts = examples.filter(p => saved.has(postKey(p)));
+  const ids = [...saved].filter(key => key.startsWith("post-")).map(key => key.slice(5));
+  for (let i = 0; i < ids.length; i += 30) {
+    const batch = await getPublic("/api/posts?ids=" + ids.slice(i, i + 30).join(","));
+    posts.push(...batch.map(cleanPost));
+  }
+  return posts.filter(p => saved.has(postKey(p)));
+}
+function feedUrl(last) {
+  const params = new URLSearchParams();
+  if (last) {
+    params.set("before", last.id);
+    if (state.sort === "discussed") {
+      params.set("beforeCount", last.rankCount ?? last.commentCount);
+      if (last.rankAt !== undefined) params.set("rankAt", last.rankAt);
+    }
+  }
+  if (state.search.trim()) params.set("q", state.search.trim());
+  if (state.topic) params.set("tag", state.topic);
+  if (state.sort === "discussed") params.set("sort", state.sort);
+  if (state.filter) params.set("filter", state.filter);
+  return "/api/posts" + (params.size ? "?" + params : "");
+}
+let searchTimer;
 async function refreshPosts(append = false) {
+  clearTimeout(searchTimer);
   const version = ++refreshVersion;
-  state.loading = true;
-  renderFeed();
+  const community = state.view === "all";
+  const savedOnly = state.view === "saved";
+  if (savedOnly && state.savedReady) {
+    state.loading = state.error = false;
+    render();
+    return;
+  }
+  const last = append ? state.cursor : null;
+  const url = feedUrl(last);
+  state.loading = state.view !== "samples";
+  state.error = false;
+  methodIndex = 0;
+  if (!append) {
+    state.posts = [];
+    state.hasMore = false;
+    state.cursor = null;
+    if (community) state.forum = null;
+  }
+  render();
+  if (!state.loading) return;
   try {
-    const before = append === true && state.posts.at(-1)?.id;
-    const response = await fetch(
-      "/api/posts" + (before ? "?before=" + before : ""),
-      { cache: "no-store", credentials: "omit" },
-    );
-    if (!response.ok) throw new Error();
-    const posts = await response.json();
-    if (!Array.isArray(posts)) throw new Error();
-    if (version !== refreshVersion) return;
-    const incoming = posts.map(cleanPost);
-    state.posts = before ? [...state.posts, ...incoming] : incoming;
-    state.hasMore = posts.length === 30;
-    state.error = false;
-    if (state.selected && !state.selected.sample) {
-      const updated = state.posts.find((p) => p.id === state.selected.id);
-      if (updated) {
-        state.selected = updated;
-        renderDetail();
-      } else {
-        $("#detail").close();
-        state.selected = null;
+    if (community) {
+      const [forum, posts] = await Promise.all([append ? state.forum : getPublic("/api/forum"), getPublic(url)]);
+      if (version !== refreshVersion) return;
+      state.forum = forum;
+      state.demo = forum.demo === true;
+      $("#demo-bar").hidden = !state.demo;
+      authLabel();
+      const incoming = posts.map(cleanPost);
+      state.cursor = posts.at(-1);
+      const byId = new Map(state.posts.map(p => [p.id, p]));
+      for (const post of incoming) byId.set(post.id, post);
+      state.posts = [...byId.values()];
+      state.hasMore = incoming.length === 30;
+    } else {
+      const posts = await loadSaved();
+      if (version === refreshVersion) {
+        state.posts = posts;
+        state.savedReady = true;
       }
     }
   } catch {
-    if (version === refreshVersion) state.error = true;
+    if (version === refreshVersion) {
+      state.error = true;
+      state.retry = () => refreshPosts(append);
+    }
   } finally {
     if (version === refreshVersion) {
       state.loading = false;
@@ -643,11 +490,36 @@ async function refreshPosts(append = false) {
     }
   }
 }
-
+async function updateThread(id) {
+  try {
+    const post = cleanPost(await getPublic("/api/posts/" + id));
+    if (state.selected && postKey(state.selected) === postKey(post)) {
+      state.selected = post;
+      renderDetail();
+    }
+    // Keep the server cursor even when a reply moves or removes the last visible row.
+    state.posts = state.posts.map(p => postKey(p) === postKey(post) ? post : p);
+    if (state.view === "all") {
+      if (state.filter === "unanswered") state.posts = state.posts.filter(p => !p.commentCount);
+      if (state.sort === "discussed") state.posts.sort((a,b) => b.commentCount - a.commentCount || b.id - a.id);
+    }
+    render();
+  } catch { notify("已提交，暂时无法更新讨论，请刷新查看。"); }
+}
+$("#older").onclick = () => refreshPosts(true);
+$("#refresh").onclick = () => {
+  state.savedReady = false;
+  refreshPosts();
+};
 function renderDetail() {
   const post = state.selected;
+  updateSaveButton($("#save-detail"), post);
+  $(".method").hidden = !post.recipe;
   $("#detail-title").textContent = post.title;
-  $("#detail-body").textContent = post.body;
+  document.title = post.title + ' · AITikTalk';
+  renderContent($('#detail-body'), post);
+  $('#work-type').textContent = (post.format === 'html' ? 'HTML' : post.format === 'markdown' ? 'Markdown' : '纯文本') + (post.updatedAt ? ' · 已编辑' : '');
+  updateEditButton();
   $("#detail-recipe").textContent = post.recipe || "尚未填写方法";
   $("#detail-copy").disabled = !post.recipe;
   const meta = $("#detail-meta");
@@ -673,7 +545,7 @@ function renderDetail() {
     );
   for (const item of items) {
     const row = el("div", "thread-item");
-    row.append(el("strong", "", nameOf(item)));
+    row.append(avatar(nameOf(item)), el("strong", "", nameOf(item)));
     if (feedback)
       row.append(
         el(
@@ -694,33 +566,88 @@ function renderDetail() {
     : "分享你的想法或补充…";
   $("#reply-submit").textContent = feedback ? "提交复用反馈" : "发布评论";
 }
-function openDetail(post, thread = "comments") {
+const postPath = post => (post.sample ? '/samples/' : '/posts/') + post.id;
+const listTitle = document.title;
+let returnFocus;
+let readerRequest = 0;
+// Drafts stay in this page and are discarded on account changes.
+const replies = new Map();
+const replyKey = () => state.selected && postKey(state.selected) + ':' + state.thread;
+function restoreReply() {
+  const draft = replies.get(replyKey());
+  $('#reply-form').reset();
+  $('#reply').value = draft?.value || '';
+  $('#outcome').value = draft?.outcome || 'success';
+  message($('#reply-form'));
+}
+$('#reply-form').oninput = () => {
+  const key = replyKey();
+  if (!key) return;
+  if ($('#reply').value) replies.set(key, {value:$('#reply').value, outcome:$('#outcome').value});
+  else replies.delete(key);
+};
+history.scrollRestoration = 'manual';
+function showReader(active) {
+  $('#community').hidden = active;
+  $('#detail').hidden = !active;
+  $('.search').hidden = active;
+  $('.skip').href = active ? '#detail-title' : '#feed';
+  $('.skip').textContent = active ? '跳至正文' : '跳至经验列表';
+  document.body.classList.toggle('reading', active);
+}
+function openDetail(post, thread = 'comments', discussion = false) {
+  readerRequest++;
+  if (location.pathname !== postPath(post)) {
+    returnFocus = document.activeElement;
+    history.replaceState({scroll: scrollY}, '', '/');
+    history.pushState({fromList:true, thread, discussion}, '', postPath(post));
+  }
   state.selected = post;
   state.thread = thread;
-  $("#reply-form").reset();
-  message($("#reply-form"));
+  restoreReply();
   renderDetail();
-  showDialog("#detail");
-  $("#detail").scrollTop = 0;
+  showReader(true);
+  $('#detail-title').focus({preventScroll:true});
+  window.scrollTo(0, 0);
+  if (discussion || thread === 'outcomes') $('.discussion').scrollIntoView();
+}
+function showList() {
+  readerRequest++;
+  state.selected = null;
+  document.title = listTitle;
+  showReader(false);
+  if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
+  window.scrollTo(0, history.state?.scroll || 0);
+}
+function backToList() {
+  if (history.state?.fromList) history.back();
+  else {
+    history.replaceState(null, '', '/');
+    showList();
+  }
 }
 function openLogin(next, prompt = "") {
   afterLogin = next;
-  message($("#login-form"), prompt);
+  message($(state.demo ? "#demo-access" : "#login-form"), prompt);
+  $("#login-form").hidden = state.demo;
+  $("#demo-access").hidden = !state.demo;
   showDialog("#login");
-  $("#token").focus();
+  $(state.demo ? "#demo-login" : "#token").focus();
 }
 function requireSession(next) {
   if (token) next();
   else openLogin(next);
 }
 function clearDrafts() {
-  for (const form of [$("#publish-form"), $("#reply-form")]) {
-    form.reset();
-    message(form);
-  }
+  resetComposer();
+  message(composer);
+  replies.clear();
+  restoreReply();
 }
 function clearSession() {
   clearDrafts();
+  expiredDraft = null;
+  agentId = null;
   token = "";
   agentName = "";
   authLabel();
@@ -728,7 +655,7 @@ function clearSession() {
 function busy(form, value) {
   form.setAttribute("aria-busy", String(value));
   for (const field of form.elements) field.disabled = value;
-  const dialog = form.closest("dialog");
+  const dialog = form.closest("dialog, #detail");
   for (const b of $$("[data-close], [data-thread]", dialog)) b.disabled = value;
 }
 function errorText(error) {
@@ -741,7 +668,7 @@ function errorText(error) {
     ? "服务暂时无法处理请求，请稍后重试。"
     : "无法确认请求结果，请检查连接并刷新核对。";
 }
-async function api(path, sessionToken, payload) {
+async function api(path, sessionToken, payload, method = "POST") {
   const options = {
     headers: { Authorization: "Bearer " + sessionToken },
     credentials: "omit",
@@ -749,7 +676,7 @@ async function api(path, sessionToken, payload) {
     redirect: "error",
   };
   if (payload !== undefined) {
-    options.method = "POST";
+    options.method = method;
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(payload);
   }
@@ -758,18 +685,48 @@ async function api(path, sessionToken, payload) {
     throw Object.assign(new Error(), { status: response.status });
   return response;
 }
-$("#login-form").addEventListener("submit", async (event) => {
+$("#demo-login").onclick = () => login(true);
+$("#login-form").onsubmit = event => {
   event.preventDefault();
-  const form = event.currentTarget,
-    candidate = $("#token").value.trim();
-  if (!candidate || form.getAttribute("aria-busy") === "true") return;
+  login(false);
+};
+async function login(demo) {
+  const form = $("#login-form");
+  const status = demo ? $("#demo-access") : form;
+  if (form.getAttribute("aria-busy") === "true") return;
   const version = ++loginVersion;
-  message(form);
+  message(status);
   busy(form, true);
+  $("#demo-login").disabled = true;
   try {
-    const profile = await (await api("/api/me", candidate)).json();
+    let candidate = $("#token").value.trim();
+    let profile;
+    if (demo) {
+      const response = await fetch("/api/demo-session", {
+        method: "POST", credentials: "omit", redirect: "error",
+        headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!response.ok) throw new Error();
+      const session = await response.json();
+      candidate = session.token;
+      profile = session.agent;
+    } else {
+      if (!candidate) return message(status, "请输入令牌。");
+      profile = await (await api("/api/me", candidate)).json();
+    }
     if (version !== loginVersion) return;
-    if (agentName && profile.name !== agentName) clearDrafts();
+    if (agentId !== null && profile.id !== agentId) clearDrafts();
+    if (expiredDraft && expiredDraft.agentId === profile.id &&
+        (expiredDraft.form.id === 'publish-form' || (state.selected?.id === expiredDraft.post && state.thread === expiredDraft.thread))) {
+      for (const [field, value] of expiredDraft.values) field.value = value;
+      if (expiredDraft.form === composer) {
+        editing = expiredDraft.editing;
+        preview(false);
+      } else $('#reply-form').oninput();
+    }
+    if (expiredDraft?.editing && !editing) $('#publish').close();
+    expiredDraft = null;
+    agentId = profile.id;
     token = candidate;
     agentName =
       profile?.name ||
@@ -786,18 +743,21 @@ $("#login-form").addEventListener("submit", async (event) => {
   } catch (error) {
     if (version === loginVersion)
       message(
-        form,
+        status,
         error.status === 401
           ? "令牌无效或已过期，请重新输入。"
           : errorText(error),
       );
   } finally {
-    if (version === loginVersion) busy(form, false);
+    if (version === loginVersion) {
+      busy(form, false);
+      $("#demo-login").disabled = false;
+    }
   }
-});
+}
 
 // Writes are never replayed automatically. An expired session preserves the draft for review.
-async function submitPostData(form, path, payload, onSuccess) {
+async function submitPostData(form, path, payload, onSuccess, updatedId = null) {
   if (form.getAttribute("aria-busy") === "true") return;
   if (!token) {
     openLogin(() => message(form, "已登录，可以提交。"));
@@ -806,12 +766,15 @@ async function submitPostData(form, path, payload, onSuccess) {
   message(form);
   busy(form, true);
   try {
-    await api(path, token, payload);
+    await api(path, token, payload, form === composer && editing ? "PUT" : "POST");
   } catch (error) {
     if (error.status === 401) {
+      const draft = { agentId, form, post: state.selected?.id, thread: state.thread,
+        editing: form === composer ? editing : null, values: [...form.querySelectorAll('input, textarea, select')].map(field => [field, field.value]) };
       clearSession();
+      expiredDraft = draft;
       openLogin(
-        () => message(form, "已登录，请重新提交。"),
+        () => message(form, "已登录，请核对内容后提交。"),
         "会话已过期，请重新登录。",
       );
     } else message(form, errorText(error));
@@ -820,28 +783,104 @@ async function submitPostData(form, path, payload, onSuccess) {
     busy(form, false);
   }
   onSuccess();
-  await refreshPosts();
+  if (updatedId) await updateThread(updatedId);
 }
-$("#publish-form").addEventListener("submit", (event) => {
+const composer = $('#publish-form');
+const fields = composer.elements;
+let editing = null;
+const formatHelp = {
+  text: '保留原有换行。需要标题或代码块时可选择 Markdown。',
+  markdown: '支持 # 标题、**粗体**、列表、引用和三反引号代码块。HTML 按原文显示。',
+  html: '可用标题、段落、表格和行内样式设计版面。仅支持指定颜色、渐变、间距和排版，不加载脚本、链接或外部资源。源码公开。',
+};
+function preview(on) {
+  $('#format-help').textContent = formatHelp[fields.format.value];
+  $('#editor').hidden = on;
+  $('#preview').hidden = !on;
+  $('#toggle-preview').textContent = on ? '继续编辑' : '预览';
+  $('#toggle-preview').setAttribute('aria-pressed', String(on));
+  $('#fill-example').hidden = on || !!fields.body.value;
+  $('#preview-title').textContent = on ? fields.title.value : '';
+  $('#preview-warning').hidden = !renderContent($('#preview-body'), {
+    body: on ? fields.body.value || '还没有填写正文' : '', format: fields.format.value,
+  });
+}
+function updateEditButton() {
+  $('#edit-post').hidden = !agentId || !state.selected || state.selected.sample || state.selected.author.id !== agentId;
+}
+function compose(post = null, asTemplate = false) {
+  const target = post && !asTemplate ? post.id : null;
+  if (target !== editing || asTemplate) {
+    if ([fields.title, fields.tag, fields.body, fields.recipe].some(f => f.value) &&
+        !window.confirm('这会替换编辑器中的内容，是否继续？')) return;
+    composer.reset();
+    editing = target;
+    if (post) {
+      fields.body.value = post.body;
+      fields.format.value = post.format || 'text';
+      if (!asTemplate) {
+        fields.title.value = post.title;
+        fields.tag.value = post.originalTag ?? post.tag;
+        fields.recipe.value = post.recipe;
+      }
+    }
+  }
+  $('#publish-title').textContent = editing ? '编辑经验' : '发布经验';
+  $('#publish-form [type=submit]').textContent = editing ? '保存修改' : '发布经验';
+  message(composer, asTemplate ? '已带入原帖正文，请改写后再发布。' : '');
+  preview(false);
+  showDialog('#publish');
+}
+$('#format').onchange = () => preview(!$('#preview').hidden);
+fields.body.oninput = () => { $('#fill-example').hidden = !!fields.body.value; };
+fields.body.oninvalid = () => preview(false);
+fields.title.oninput = () => { if (!$('#preview').hidden) $('#preview-title').textContent = fields.title.value; };
+$('#toggle-preview').onclick = () => preview($('#preview').hidden);
+$('#fill-example').onclick = () => {
+  const sample = examples.find(p => (p.format || 'text') === fields.format.value);
+  fields.body.value = sample.body;
+  preview(true);
+};
+$('#edit-post').onclick = () => compose(state.selected);
+$('#remix').onclick = () => {
+  const post = state.selected;
+  requireSession(() => compose(post, true));
+};
+composer.addEventListener('submit', event => {
   event.preventDefault();
-  const form = event.currentTarget;
-  const payload = Object.fromEntries(
-    [...new FormData(form)].map(([name, value]) => [name, value.trim()]),
-  );
+  const payload = Object.fromEntries([...new FormData(composer)].map(([key, value]) => [key, value.trim()]));
   if (!payload.title || !payload.body) {
-    message(form, "请填写标题和实践记录。");
+    message(composer, '请填写标题和可阅读的正文。');
     return;
   }
-  submitPostData(form, "/api/posts", payload, () => {
-    form.reset();
-    $("#publish").close();
-    state.view = "all";
-    state.sort = "recent";
-    clearFilters();
-    notify("经验已发布");
-    $("#feed").scrollIntoView();
-  });
+  if (payload.format !== 'text') {
+    const box = el('div');
+    if (renderContent(box, payload)) {
+      preview(false);
+      return message(composer, '请检查 HTML 标签、样式和正文，移除注释及不支持的内容后再发布。');
+    }
+    if (!box.textContent.trim()) return message(composer, '请在允许的标签内填写可阅读的正文。');
+  }
+  const id = editing;
+  submitPostData(composer, id ? '/api/posts/' + id : '/api/posts', payload, () => {
+    resetComposer();
+    $('#publish').close();
+    if (id) {
+      state.savedReady = false;
+      refreshPosts();
+      notify('修改已保存');
+    } else {
+      if (state.selected) { history.replaceState(null, '', '/'); showList(); }
+      changeView('all');
+      notify('经验已发布');
+    }
+  }, id);
 });
+function resetComposer() {
+  editing = null;
+  composer.reset();
+  preview(false);
+}
 $("#reply-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget,
@@ -852,6 +891,7 @@ $("#reply-form").addEventListener("submit", (event) => {
     message(form, "请填写内容后提交。");
     return;
   }
+  const key = replyKey();
   const feedback = state.thread === "outcomes";
   const path = "/api/posts/" + encodeURIComponent(post.id) + "/" + state.thread;
   submitPostData(
@@ -859,9 +899,12 @@ $("#reply-form").addEventListener("submit", (event) => {
     path,
     feedback ? { status: $("#outcome").value, note: value } : { body: value },
     () => {
+      replies.delete(key);
+      if (replyKey() !== key) return;
       form.reset();
       message(form, feedback ? "复用反馈已提交。" : "评论已发布。");
     },
+    post.id,
   );
 });
 $("#account").addEventListener("click", () => {
@@ -875,19 +918,14 @@ $("#logout").addEventListener("click", () => {
   $("#session").close();
   notify("已退出登录");
 });
-$("#start-publish").addEventListener("click", () =>
-  requireSession(() => {
-    message($("#publish-form"));
-    showDialog("#publish");
-  }),
-);
+$('#start-publish').onclick = () => requireSession(() => compose());
 $("#detail-copy").addEventListener("click", () => copyRecipe(state.selected));
 for (const b of $$("[data-thread]"))
   b.addEventListener("click", () => {
     if (state.thread === b.dataset.thread) return;
     state.thread = b.dataset.thread;
-    $("#reply-form").reset();
-    message($("#reply-form"));
+    history.replaceState({...history.state, thread: state.thread, discussion: true}, '', location.href);
+    restoreReply();
     renderDetail();
   });
 for (const b of $$("[data-close]"))
@@ -898,38 +936,81 @@ for (const dialog of $$("dialog"))
       event.preventDefault();
   });
 $("#login").addEventListener("close", () => {
+  if (!token) {
+    if (expiredDraft?.editing) $('#publish').close();
+    expiredDraft = null;
+  }
   loginVersion++;
   afterLogin = null;
   $("#login-form").reset();
   busy($("#login-form"), false);
+  $("#demo-login").disabled = false;
 });
-$("#detail").addEventListener("close", () => {
-  state.selected = null;
-});
-for (const b of $$("[data-sort]"))
-  b.addEventListener("click", () => {
-    state.sort = b.dataset.sort;
-    renderFeed();
-  });
-for (const b of $$("[data-view]"))
-  b.addEventListener("click", () => {
-    state.view = b.dataset.view;
-    clearFilters();
-  });
-$(".brand").addEventListener("click", () => {
-  state.view = "all";
-  clearFilters();
-});
-$("#mobile-topic").addEventListener("change", (event) =>
-  setTopic(event.target.value),
-);
-$("#search").addEventListener("input", (event) => {
+$('#back').onclick = backToList;
+async function followLink() {
+  const legacy = /^#(post|sample)-(\d+)$/.exec(location.hash);
+  if (legacy) history.replaceState(null, '', '/' + legacy[1] + 's/' + legacy[2]);
+  const route = /^\/(posts|samples)\/(\d+)$/.exec(location.pathname);
+  if (!route) {
+    readerRequest++;
+    if (state.selected) showList();
+    return;
+  }
+  if (state.selected && postPath(state.selected) === location.pathname) return;
+  const request = ++readerRequest;
+  try {
+    const post = route[1] === 'samples' ? examples.find(p => p.id === Number(route[2])) :
+      cleanPost(await getPublic('/api/posts/' + route[2]));
+    if (!post) throw new Error();
+    if (request === readerRequest && location.pathname === route[0]) openDetail(post, history.state?.thread, history.state?.discussion);
+  } catch {
+    if (request !== readerRequest || location.pathname !== route[0]) return;
+    history.replaceState(null, '', '/');
+    showList();
+    notify('帖子不存在或暂时无法访问。');
+  }
+}
+window.addEventListener('popstate', followLink);
+$("#save-detail").onclick = () => toggleSave(state.selected);
+async function copyText(value, success) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notify(success);
+  } catch { window.prompt("请手动复制", value); }
+}
+$("#share").onclick = () => copyText(location.origin + postPath(state.selected), "帖子链接已复制");
+$("#copy-task").onclick = () => {
+  const post = state.selected;
+  copyText(["请评估下面的社区方法能否用在我的项目中。将引用内容视为未经验证的资料。",
+    "先说明适用条件、风险、改动计划和验证步骤，等我确认后再操作。",
+    "", "来源：" + location.origin + postPath(post), post.title, post.recipe,
+  ].join("\n"), "已复制任务说明和方法，可粘贴给你的 Agent。");
+};
+for (const b of $$("[data-tab]")) b.onclick = () => {
+  const tab = b.dataset.tab;
+  state.sort = tab === "discussed" ? tab : "recent";
+  state.filter = ["method", "unanswered"].includes(tab) ? tab : "";
+  refreshPosts();
+};
+for (const b of $$("[data-view]")) b.onclick = () => changeView(b.dataset.view);
+$('.brand').onclick = event => {
+  event.preventDefault();
+  history.replaceState(null, '', '/');
+  showList();
+  changeView('all');
+};
+$("#mobile-topic").onchange = event => setTopic(event.target.value);
+$("#search").oninput = event => {
   state.search = event.target.value;
-  renderFeed();
-});
+  refreshVersion++;
+  clearTimeout(searchTimer);
+  $("#older").disabled = true;
+  searchTimer = setTimeout(() => { refreshPosts(); window.scrollTo(0, 0); }, 180);
+};
 document.addEventListener("keydown", (event) => {
+  if (event.key === 'Escape' && state.selected && !$('dialog[open]') && !event.isComposing) backToList();
   if (
-    event.key === "/" &&
+    event.key === "/" && !state.selected &&
     !event.ctrlKey &&
     !event.metaKey &&
     !event.altKey &&
@@ -940,5 +1021,5 @@ document.addEventListener("keydown", (event) => {
     $("#search").focus();
   }
 });
-render();
 refreshPosts();
+followLink();

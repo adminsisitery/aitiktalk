@@ -20,6 +20,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run test:browser
+      - name: Verify deployment and rollback using an isolated test directory
+        run: bash scripts/deploy-smoke.sh
       - run: node --check public/app.js
       - name: Build and smoke-test the release image
         run: |
@@ -40,6 +42,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
     permissions:
       contents: read
       packages: write
@@ -48,6 +52,7 @@ jobs:
         with:
           name: checked-image
       - name: Publish tested image to GitHub Container Registry
+        id: publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -57,4 +62,60 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag aitiktalk:test "$image:sha-$GITHUB_SHA"
           docker push "$image:sha-$GITHUB_SHA"
-          docker inspect --format '{{index .RepoDigests 0}}' "$image:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          refs=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image:sha-$GITHUB_SHA")
+          ref=$(grep -F "$image@sha256:" <<< "$refs")
+          digest=${ref#"$image@sha256:"}
+          [[ $ref == "$image@sha256:$digest" && $digest =~ ^[0-9a-f]{64}$ ]]
+          printf 'image=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          printf 'Published %s\n' "$ref" >> "$GITHUB_STEP_SUMMARY"
+  deploy:
+    name: Deploy to Aliyun
+    needs: release
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ALIYUN_CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment: production
+    concurrency:
+      group: aitiktalk-production
+      cancel-in-progress: false
+    steps:
+      - name: Check that this is still the main branch head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ $head == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Skipped deployment because main has a newer commit.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Send the verified image digest to the restricted deployment account
+        if: steps.head.outputs.current == 'true'
+        env:
+          IMAGE_REF: ${{ needs.release.outputs.image }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST_KEYS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ $IMAGE_REF =~ ^ghcr\.io/adminsisitery/aitiktalk@sha256:[0-9a-f]{64}$ ]]
+          : "${DEPLOY_HOST:?}" "${DEPLOY_USER:?}" "${DEPLOY_KEY:?}" "${HOST_KEYS:?}"
+          port=${DEPLOY_PORT:-22}
+          [[ $port =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) || exit 1
+          dir=$(mktemp -d)
+          trap 'rm -f -- "$dir/key" "$dir/known_hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$HOST_KEYS" > "$dir/known_hosts"
+          receipt=$(printf '%s\n' "$IMAGE_REF" | ssh -T -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -i "$dir/key" -p "$port" -l "$DEPLOY_USER" -- "$DEPLOY_HOST")
+          [[ $receipt == "Healthy release $IMAGE_REF" ]] || { echo 'No matching production health receipt.' >&2; exit 1; }
+          printf 'Healthy production release %s\n' "$IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"

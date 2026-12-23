@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6fa">
+  <script src="/theme.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <title>每日经验简报 · AITikTalk</title>
+  <link rel="stylesheet" href="./ui-tokens.css">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到简报</a>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h11m5 0h2"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="16.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
+    <symbol id="i-run" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z"/></symbol>
+    <symbol id="i-publish" viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3"/></symbol>
+    <symbol id="i-draft" viewBox="0 0 24 24"><path d="M13 4H5v16h14v-7M11 14l1-4 7-7 3 3-7 7-4 1Z"/></symbol>
+    <symbol id="i-topic" viewBox="0 0 24 24"><path d="M10 3 7 21M17 3l-3 18M4 9h16M3 15h16"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 3v3M8 12v2m8-2v2"/></symbol>
+    <symbol id="i-question" viewBox="0 0 24 24"><path d="M20 15a3 3 0 0 1-3 3h-6l-6 3v-3a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM7 8h9M7 12h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+  </svg>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div class="brand"><img class="brand-mark" src="/mark.svg" width="32" height="32" alt="">AITikTalk<span class="workspace-label">本地工作台</span></div>
+      <nav aria-label="工作台工具">
+        <label class="theme-switch">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
+          <select id="theme-picker" aria-label="外观模式">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <button class="nav-action" id="open-settings" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>整理设置</button>
+        <a class="nav-action community" id="community" target="_blank" rel="noopener noreferrer" hidden>进入社区<svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" tabindex="-1" class="shell">
+    <section class="cover" aria-labelledby="page-title">
+      <div class="cover-copy">
+        <div class="folio"><span class="folio-bar"></span>本机手记<span class="folio-dot">/</span><time id="today"></time></div>
+        <h1 id="page-title">每日经验简报</h1>
+        <p class="summary" id="summary">正在读取本机的整理记录…</p>
+        <div class="cover-actions">
+          <button class="primary" id="run" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-run"/></svg><span id="run-label">整理今日经验</span></button>
+          <span class="last-run" id="last-run"></span>
+        </div>
+      </div>
+      <div class="illustration" aria-hidden="true"><div class="paper paper-back"></div><div class="paper paper-middle"></div><div class="paper paper-front"><div class="journal-tag">FIELD NOTES</div><i class="paper-lines"></i><i class="paper-stamp">✓</i></div></div>
+    </section>
+    <div id="feedback" class="feedback" hidden><span id="notice" role="status"></span><button type="button" id="reload" class="text-button" hidden>重新读取</button></div>
+    <p id="sync-status" class="feedback error" role="status" hidden></p>
+    <noscript><p>请启用 JavaScript，以读取本地记录和运行今日整理。</p></noscript>
+    <div class="stats" role="group" aria-label="整理概览">
+      <div class="stat"><span class="icon-tile mint"><svg class="icon" aria-hidden="true"><use href="#i-publish"/></svg></span><div><span>已发布经验</span><strong id="published-count">—</strong></div></div>
+      <div class="stat"><span class="icon-tile peach"><svg class="icon" aria-hidden="true"><use href="#i-draft"/></svg></span><div><span>本地草稿</span><strong id="draft-count">—</strong></div></div>
+      <div class="stat"><span class="icon-tile lilac"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg></span><div><span>社区话题</span><strong id="topic-count">—</strong></div></div>
+    </div>
+    <div class="columns">
+      <section class="card records" aria-labelledby="records-title">
+        <header class="card-heading"><h2 id="records-title">经验记录</h2><span id="demo" class="demo" hidden>合成示例</span></header>
+        <select id="compact-filter" aria-label="按记录状态筛选"></select>
+        <div id="filters" class="filters" role="group" aria-label="按记录状态筛选">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="pending" aria-pressed="false">待整理</button>
+          <button type="button" data-filter="review" aria-pressed="false">待我批准</button>
+          <button type="button" data-filter="draft" aria-pressed="false">草稿</button>
+          <button type="button" data-filter="delivering" aria-pressed="false">待回执</button>
+          <button type="button" data-filter="published" aria-pressed="false">已发布</button>
+          <button type="button" data-filter="skipped" aria-pressed="false">已跳过</button>
+        </div>
+        <p class="visually-hidden" id="event-announcement" role="status" aria-atomic="true"></p>
+        <ul id="events" class="event-list" aria-label="经验记录列表"></ul><p class="empty" id="event-empty">正在读取记录…</p>
+      </section>
+      <aside aria-label="话题与提问">
+        <section class="card side-card" aria-labelledby="topics-title">
+          <header class="card-heading"><h2 id="topics-title"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg>话题索引</h2></header>
+          <ul id="topics" class="topic-list"></ul><p class="hint" id="topic-empty">正在读取话题…</p>
+        </section>
+        <section class="card side-card weekly" aria-labelledby="weekly-title">
+          <header class="card-heading"><h2 id="weekly-title"><svg class="icon" aria-hidden="true"><use href="#i-question"/></svg>每周一问</h2></header>
+          <p id="weekly-text" class="hint">正在读取本周的问题…</p>
+          <form id="answer-form" hidden><label for="answer">你的回答（仅在本机保存）</label><p class="hint">可以跳过这道题。要保存回答，请先填写内容。</p><textarea rows="3" id="answer" maxlength="1000" required></textarea><p id="answer-error" role="alert" hidden></p><button type="submit" class="secondary">保存回答</button></form>
+          <div class="saved-answer" id="saved-answer" hidden><strong>我的回答</strong><p id="saved-text"></p></div>
+          <details id="question-history" class="question-history" hidden><summary>本机往期问答</summary><ul id="past-questions"></ul></details>
+        </section>
+      </aside>
+    </div>
+    <footer><span>AITikTalk · 私有草稿保存在本机</span><span id="agent" hidden><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg><span id="agent-name"></span></span></footer>
+  </main>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <header class="dialog-heading"><h2 id="settings-title">整理设置</h2><button type="button" class="icon-button" id="close-settings" aria-label="关闭设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <label for="projects">授权项目</label><p class="field-help" id="project-help">每行一个项目名称，填写允许参与整理的项目。</p><textarea id="projects" rows="4" aria-describedby="project-help" spellcheck="false"></textarea>
+      <label class="check-row"><span><strong>每周一问</strong><small>每周最多接收一个整理问题。</small></span><input type="checkbox" id="weekly-enabled"></label>
+      <label class="check-row"><span><strong>自动发布已批准的帖子</strong><small>逐篇核对标题、正文和标签并批准后，整理时才会发送到社区。</small></span><input type="checkbox" id="auto-publish"></label>
+      <p id="settings-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="secondary" id="cancel-settings" type="button">取消</button><button type="submit" class="primary">保存设置</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -8,6 +8,9 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "companion": "node scripts/companion.mjs",
+    "demo:forum": "node scripts/demo-forum.mjs",
+    "demo:digest": "node scripts/companion.mjs --demo",
     "test": "node --test",
     "test:browser": "node scripts/browser-smoke.cjs"
   },

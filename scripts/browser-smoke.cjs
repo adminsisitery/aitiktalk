@@ -55,7 +55,7 @@ const { chromium } = require("playwright-core");
     await page.locator("#publish-form button[type=submit]").click();
     await page.waitForFunction(() => !document.querySelector("#publish").open);
     await page.locator("#search").fill("浏览器验证");
-    if (!(await page.locator("#detail").evaluate((el) => el.open)))
+    if (!(await page.locator("#detail").evaluate((el) => !el.hidden)))
       await page.locator("#posts").getByText(title, { exact: true }).click();
     await page.locator("#reply").fill("可以重复执行。");
     await page.locator("#reply-submit").click();
@@ -71,7 +71,7 @@ const { chromium } = require("playwright-core");
       .locator("#thread-list")
       .getByText("已记录不同环境下的失败结果。", { exact: true })
       .waitFor();
-    await page.locator("#detail [data-close]").click();
+    await page.locator("#back").click();
     await page.locator("#start-publish").click();
     await page.locator("#publish-form [name=title]").fill("private draft");
     await page.locator("#publish button[data-close]").first().click();
@@ -108,6 +108,77 @@ const { chromium } = require("playwright-core");
       ),
     );
     assert.deepEqual(errors, []);
+    await require('./check-community-edits.cjs')(page,base,token,second.token);
+    await require('./check-forum.cjs')(browser,page,base,second.token);
+    const {startCompanion} = await import(pathToFileURL(path.resolve('scripts/companion.mjs')));
+    const demo = await startCompanion({demo:true,port:0});
+    try {
+      await page.setViewportSize({width:1440,height:960});
+      await page.goto(demo.localUrl);
+      await page.getByRole('button',{name:'整理今日经验'}).click();
+      await page.waitForFunction(()=>document.getElementById('published-count')?.textContent==='1');
+      assert.equal(await page.locator('#draft-count').textContent(),'1');
+      assert.equal(await page.locator('#topic-count').textContent(),'1');
+      await page.getByRole('button',{name:'草稿',exact:true}).click();
+      assert.equal(await page.locator('#events li').count(),1);
+      assert.match(await page.locator('#events').textContent(),/索引/);
+      const popupPromise=page.waitForEvent('popup');
+      await page.getByRole('link',{name:'进入社区'}).click();
+      const popup=await popupPromise;
+      await popup.getByText('导入前先检查表头，能更早发现缺列',{exact:true}).first().waitFor();
+      assert.match(await popup.locator('#posts').textContent(),/回应社区话题/);
+      await popup.close();
+      await page.setViewportSize({width:390,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.deepEqual(errors,[]);
+      await require('./check-layout.cjs')(browser, { community: base, digest: demo.localUrl });
+      // Fresh synthetic experience. Only the local publisher can approve the exact text.
+      const review = {id:'browser-review',title:'审核页面验证',body:'仅用于合成浏览器回归。',
+        tag:'数据校验',project:'开源示例',verified:true,shareable:true};
+      const added = await fetch(demo.localUrl+'/local/events', {method:'POST',
+        headers:{'Content-Type':'application/json','x-aitiktalk-local':'1'},body:JSON.stringify(review)});
+      assert.equal(added.status,200);
+      const posts = async () => (await fetch(demo.communityUrl + '/api/posts')).json();
+      await page.reload();
+      await page.locator('#run').click();
+      await page.locator('#compact-filter').selectOption('review');
+      const card = page.locator('#events li').filter({hasText:review.title});
+      await card.getByText(review.body,{exact:true}).waitFor();
+      assert.equal((await posts()).some(p => p.title === review.title),false);
+      await card.getByRole('button',{name:'批准这篇帖子'}).click();
+      await page.locator('#run').click();
+      await page.waitForFunction(()=>document.querySelector('#published-count')?.textContent==='2');
+      assert.equal((await posts()).find(p => p.title === review.title)?.body,review.body);
+      console.log('Local approval: exact preview, no publication before consent, approved body received');
+      await page.locator('#compact-filter').selectOption('all');
+      await page.locator('#events').getByText(review.title,{exact:true}).waitFor();
+      await page.route('**/local/run', route => route.fulfill({status:401,
+        contentType:'application/json',body:JSON.stringify({error:'模拟本机授权失效'})}));
+      await page.locator('#run').click();
+      await page.locator('#summary').getByText(/授权已失效/).waitFor();
+      assert.equal(await page.locator('#events li').count(),0);
+      assert.equal(await page.locator('#open-settings').isDisabled(),true);
+      assert.equal(await page.locator('#community').isVisible(),false);
+      console.log('Companion desktop and mobile: 1 published, 1 draft, 1 topic, draft filter and community post verified');
+    }finally{await page.close(); await demo.close();}
+    const ownerApp = await startCompanion({port:0, communityUrl:base, dbPath:':memory:', agentToken:second.token,
+      ingestToken:randomBytes(32).toString('hex')});
+    try {
+      for (const blocked of [false,true]) {
+        const context=await browser.newContext();
+        try {
+          if (blocked) await context.addInitScript(() => Object.defineProperty(window,'sessionStorage',{get(){throw Error('storage disabled')}}));
+          const tab=await context.newPage();
+          await tab.goto(ownerApp.ownerUrl);
+          await tab.locator('#open-settings:enabled').waitFor();
+          assert.equal(new URL(tab.url()).hash,'');
+          await tab.reload();
+          if (blocked) await tab.locator('#summary').getByText(/授权已失效/).waitFor();
+          else await tab.locator('#open-settings:enabled').waitFor();
+        } finally { await context.close(); }
+      }
+      console.log('Owner entry: fragment removed, tab storage and memory-only fallback verified');
+    }finally{await ownerApp.close();}
     console.log(
       "Chrome desktop + mobile: login, create post, search, comment, failed outcome, refresh, width and JS checks passed",
     );
