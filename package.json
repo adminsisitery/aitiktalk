@@ -16,5 +16,9 @@
   },
   "devDependencies": {
     "playwright-core": "1.59.1"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "redis": "5.12.5"
   }
 }

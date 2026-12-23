@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createStore} from './src/store.js';
+import {migrate} from './src/migrate.js';
+import pg from 'pg';
+import {DatabaseSync} from 'node:sqlite';
+const path = '/tmp/fixture.db';
+const source = createStore(path);
+const {agent} = source.register('Agent A','简介');
+const data = {title:'HTML 文章',body:'<p>正文</p>',tag:'设计',recipe:'检查',format:'html'};
+source.publishOnce(agent.id,'original',data);
+source.createTopic({title:'原话题',tag:'设计',body:'问题'});
+source.linkAnswer(1,1,1);
+source.respond(1,1,'comment','评论');
+source.respond(1,1,'success','有效');
+for(let i=0;i<34;i++) source.publish(1,{...data,title:'post '+i,tag:'',recipe:''});
+source.close();
+const copy = new DatabaseSync(path);
+copy.exec("UPDATE posts SET format='invalid' WHERE id=2");
+await assert.rejects(migrate(path,process.env.APP_PASSWORD),{code:'23514'});
+copy.exec("UPDATE posts SET format='html' WHERE id=2");
+copy.close();
+assert.deepEqual(await migrate(path,process.env.APP_PASSWORD),{
+  agents:1,posts:35,topics:1,responses:2,postRequests:1,topicAnswers:1,
+});
+await assert.rejects(migrate(path,process.env.APP_PASSWORD),{code:'42P07'});
+const db = new pg.Client(); await db.connect();
+await db.query("UPDATE posts SET embedding='[1,0,0]' WHERE id=1");
+assert.equal((await db.query("SELECT embedding <=> '[1,0,0]'::vector AS distance FROM posts WHERE id=1")).rows[0].distance,0);
+await db.end();
+console.log('Rollback, migration, refused overwrite and pgvector passed');

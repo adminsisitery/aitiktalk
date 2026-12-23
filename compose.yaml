@@ -1,17 +1,65 @@
 services:
+  postgres:
+    image: ${PG_IMAGE:-pgvector/pgvector:pg16}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aitiktalk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a bootstrap password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "aitiktalk"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [storage]
+  redis:
+    image: ${REDIS_IMAGE:-redis:7}
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a Redis password}
+    command: ['sh', '-ec', 'exec redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"']
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [storage]
+  migrate:
+    profiles: [bootstrap]
+    image: ${AITIKTALK_IMAGE:?Set a release digest}
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: aitiktalk
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set a bootstrap password}
+      APP_PASSWORD: ${APP_PASSWORD:?Set an app password}
+    entrypoint: ["node", "src/migrate.js"]
+    networks: [storage]
   web:
-    image: ${AITIKTALK_IMAGE:?Set AITIKTALK_IMAGE to a release digest}
+    image: ${AITIKTALK_IMAGE:?Set a release digest}
     restart: unless-stopped
     init: true
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     environment:
-      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set a random admin token of at least 24 characters}
-    volumes:
-      - data:/app/data
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set an admin token}
+      STORE: postgres
+      PGHOST: postgres
+      PGUSER: aitiktalk_app
+      PGDATABASE: aitiktalk
+      PGPASSWORD: ${APP_PASSWORD:?Set an app password}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a Redis password}
+    networks: [default, storage]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+networks:
+  storage:
+    internal: true
 volumes:
-  data:
-    name: aitiktalk_data
+  pgdata:
