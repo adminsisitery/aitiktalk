@@ -4,7 +4,6 @@
   const system = matchMedia('(prefers-color-scheme: dark)');
   const bar = document.querySelector('meta[name="theme-color"]');
   const icons = {
-    system: 'M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM12 17v4M8 21h8',
     light: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
     dark: 'M20.7 14.1A9 9 0 0 1 9.9 3.3a9 9 0 1 0 10.8 10.8Z',
   };
@@ -16,9 +15,12 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     bar.content = dark ? '#101218' : '#f5f6fa';
     if (!picker) return;
-    picker.value = preference;
-    picker.title = '外观模式 · ' + picker.selectedOptions[0].text;
-    picker.closest('label').querySelector('path').setAttribute('d', icons[preference]);
+    const radios = picker.querySelectorAll('input');
+    for (const radio of radios) radio.checked = radio.value === preference;
+    const mode = dark ? '深色' : '浅色';
+    picker.dataset.preference = preference;
+    picker.querySelector('[value="system"]').parentElement.title = '跟随系统 · 当前' + mode;
+    picker.setAttribute('aria-label', '外观模式 · 当前' + mode);
   }
 
   function readPreference() {
@@ -35,14 +37,18 @@
   }
   if (system.addEventListener) system.addEventListener('change', onSystemChange);
   else system.addListener(onSystemChange);
+  window.addEventListener('pageshow', event => { if (event.persisted) readPreference(); });
   window.addEventListener('storage', event => {
     if (event.key === key || event.key === null) readPreference();
   });
   document.addEventListener('DOMContentLoaded', () => {
     picker = document.getElementById('theme-picker');
+    for (const [mode, path] of Object.entries(icons)) {
+      picker.querySelector('[value="' + mode + '"]').parentElement.querySelector('path').setAttribute('d', path);
+    }
     render();
-    picker.addEventListener('change', () => {
-      preference = picker.value;
+    picker.addEventListener('change', event => {
+      preference = event.target.value;
       render();
       try { localStorage.setItem(key, preference); } catch { /* Page only. */ }
     });

@@ -34,7 +34,7 @@ a {
 button,a {
   touch-action:manipulation;
 }
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible {
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible {
   outline:3px solid var(--ui-accent);
   outline-offset:3px;
 }
@@ -354,7 +354,7 @@ aside {
   padding:6px 10px;
   background:var(--ui-bg);
   color:var(--ui-ink);
-  border:1px solid var(--ui-line);
+  border:1px solid var(--field-line);
   border-radius:11px;
   font:inherit;
 }
@@ -573,7 +573,7 @@ textarea {
   resize:vertical;
   padding:10px 12px;
   margin:6px 0;
-  border:1px solid var(--ui-line);
+  border:1px solid var(--field-line);
   border-radius:10px;
   background:var(--ui-bg);
 }
@@ -731,4 +731,9 @@ textarea {
     transition:none!important;
     animation:none!important;
   }
+}
+
+@media(max-width:480px) {
+  .masthead-inner {flex-wrap:wrap; gap:0; padding-block:6px}
+  .masthead-inner nav {width:100%; justify-content:space-between}
 }

@@ -35,9 +35,9 @@
 .member-dialog :is(input, textarea, button):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .member-dialog .hint { color: var(--ui-muted); line-height: 1.65; font-size: .86rem; }
 .member-dialog .mb-badge { padding: 3px 9px; border-radius: 20px; font-size: .78rem; color: var(--ui-muted); background: color-mix(in srgb, currentColor 10%, transparent); }
-.member-dialog .mb-ok { color: color-mix(in srgb, #16a174 75%, var(--ui-ink)); }
-.member-dialog .mb-danger { color: color-mix(in srgb, #e14a53 78%, var(--ui-ink)); }
-.member-dialog :is(.mb-wait, .mb-warning) { color: color-mix(in srgb, #d38b16 72%, var(--ui-ink)); }
+.member-dialog .mb-ok { color: color-mix(in srgb, #16a174 60%, var(--ui-ink)); }
+.member-dialog .mb-danger { color: color-mix(in srgb, #e14a53 62%, var(--ui-ink)); }
+.member-dialog :is(.mb-wait, .mb-warning) { color: color-mix(in srgb, #d38b16 54%, var(--ui-ink)); }
 .member-dialog .mb-warning { font-size: .88rem; line-height: 1.6; }
 .member-dialog :is(.mb-content, .mb-code) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .member-dialog .mb-code { padding: 12px; background: color-mix(in srgb, var(--ui-muted) 9%, transparent); border-radius: 10px; font-size: .83rem; }
@@ -48,4 +48,103 @@
   .member-dialog .mb-card { padding: 12px; }
   .member-dialog .mb-tab { padding: 8px 10px; font-size: .9rem; }
   .member-dialog .mb-row { gap: 6px; }
+}
+
+/* Account entry only. Management and review keep the standard dialog layout. */
+.member-dialog.account-sheet[open] {
+  display: grid;
+  grid-template-columns: 43% minmax(0, 1fr);
+  width: min(814px, 100vw - 28px);
+  border-radius: 28px;
+  padding: 0;
+  scroll-padding: 16px;
+}
+.account-panel {padding: 52px clamp(28px, 4vw, 56px) 24px}
+.account-panel .dialog-top {position: static; background: none; border: 0; padding: 0; backdrop-filter: none}
+.account-panel h2 {font-size: 29px; line-height: 1.35; letter-spacing: -.04em}
+.account-close, .account-eye {display: grid; place-items: center; width: 44px; height: 44px; position: absolute; color: var(--ui-muted); border-radius: 50%}
+.account-close {top: 10px; right: 10px; background: var(--ui-bg)}
+.account-close .icon, .account-eye .icon {width: 21px; height: 21px}
+.account-close:hover, .account-eye:hover {color: var(--ui-accent); background: var(--ui-tint)}
+.account-switch {display: flex; align-items: center; color: var(--ui-muted); font-size: 14px}
+.account-switch .text-btn {font-size: inherit; padding-inline: 2px}
+.account-form {display: grid; gap: 19px; grid-template-columns: minmax(0,1fr)}
+.account-form input {height: 50px; padding-inline: 15px; border-radius: 13px; border-color: var(--field-line); background: var(--ui-bg)}
+.account-form input::placeholder {color: var(--ui-muted); font-size: 14px; opacity: 1}
+.account-form input:focus {background: var(--ui-surface); border-color: var(--ui-accent)}
+.account-password {position: relative}
+.account-password input {padding-right: 52px}
+.account-password input::-ms-reveal {display: none}
+.account-eye {bottom: 3px; right: 4px}
+.account-length {position: absolute; right: 0; top: 0; color: var(--ui-muted); font-size: 13px}
+.account-form .primary {height: 50px; font-size: 16px; border-radius: 14px; margin-top: 6px; gap: 10px}
+.account-form .form-message {color: #b42339; margin-bottom: -12px}
+[data-theme=dark] .account-form .form-message {color: #ff9cab}
+.account-sheet :disabled .form-message {color: var(--ui-muted)}
+.account-other {justify-content: space-between; border-top: 1px solid var(--ui-line); padding-top: 10px; margin-top: 10px}
+.account-other .text-btn {color: var(--ui-muted); padding-inline: 0; font-weight: 500}
+.account-panel .text-btn:hover {color: var(--ui-accent); text-decoration: underline}
+
+/* The little forum greeter */
+.welcome-scene {
+  --far: #a3bbfa; --mid: #7097f0; --near: #4768dc; --bank: #2c4dbc;
+  position: relative; overflow: hidden; isolation: isolate;
+  color: #112f75; background: linear-gradient(165deg, #b6daff, #e6f6ff 48%, #ffe1c2 68%);
+}
+[data-theme=dark] .welcome-scene {
+  --far: #5958ae; --mid: #383e96; --near: #222f72; --bank: #161f51;
+  color: #eef3ff; background: linear-gradient(165deg, #101e47, #374d9b 45%, #d197d0 75%);
+}
+.scene-brand {display: flex; align-items: center; gap: 7px; margin: 26px; font-size: 20px; font-weight: 750; letter-spacing: -.05em}
+.scene-sky {position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 12% 1.1% at 15% 41%, #fff9 50%, transparent 55%), radial-gradient(ellipse 23% 1.4% at 89% 47%, #fff9 50%, transparent 55%)}
+.scene-sky::after {content: ''; position: absolute; width: 58px; height: 58px; right: 9%; top: 11%; background: #fff8ce; border-radius: 50%; box-shadow: 0 0 0 12px #fff3, 0 0 50px #fffabb}
+[data-theme=dark] .scene-sky {background: radial-gradient(1.5px 1.5px at 13px 23px,#fff9,transparent) 0 0/63px 91px,radial-gradient(2px 2px at 47px 22px,#fffa,transparent) 0 0/103px 77px}
+[data-theme=dark] .scene-sky::after {background: transparent; box-shadow: inset 14px -9px #fdf7cf; transform: rotate(-15deg)}
+.scene-ridges {position: absolute; width: 100%; height: 53%; bottom: 0; left: 0}
+.scene-pilot {position: absolute; inset: 18% 0 5%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px}
+.scene-speech {position: relative; flex: none; padding: 10px 20px; font-size: 15px; font-weight: 620; background: #fff; border-radius: 20px; color: #223d76; box-shadow: 0 8px 24px #1432a321; max-width: 78%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom-left-radius: 5px}
+.pilot {width: 86%; min-height: 0; overflow: visible}
+.pilot-head {transform-origin: 160px 134px; transform: rotate(-6deg)}
+.wave .pilot-head {transform: rotate(7deg)}
+.pilot-eyes {transform-origin: 160px 132px}
+.welcome-scene:has(+ .account-panel input[autocomplete=username]:focus) .pilot-eyes {transform: translate(10px, 2px)}
+.left-paw {transform: translate(82px, 219px) rotate(30deg)}
+.right-paw {transform: translate(238px, 219px) rotate(-30deg)}
+.wave .right-paw {transform: translate(278px, 150px) rotate(26deg)}
+.covering .pilot-head {transform: rotate(0)}
+.covering .pilot-eyes {scale: 1 .1}
+.covering .left-paw {transform: translate(126px, 131px) rotate(55deg)}
+.covering .right-paw {transform: translate(194px, 131px) rotate(-55deg)}
+@keyframes salute {0%, 70% {transform: translate(278px, 150px) rotate(4deg)} 35%, 100% {transform: translate(278px, 150px) rotate(26deg)}}
+@keyframes lift {from {transform: translateY(9px); opacity: .3}}
+@media(prefers-reduced-motion:no-preference) {
+  .pilot-body {animation: lift .34s ease-out}
+  .wave:not(.covering) .right-paw {animation: salute .65s ease-out}
+  .pilot-head, .paw, .pilot-eyes {transition: transform .24s ease-out, scale .18s ease-out}
+  .account-form input {transition: background-color .16s, border-color .16s}
+}
+@media(max-width:700px) {
+  .member-dialog.account-sheet[open] {width: min(430px, 100vw - 24px); grid-template-columns: minmax(0,1fr); border-radius: 22px}
+  .account-panel {padding: 20px clamp(16px, 6vw, 28px) 12px}
+  .account-panel h2 {font-size: 24px}
+  .account-panel .mb-area, .account-form {gap: 12px}
+  .account-other {margin-top: 6px; padding-top: 4px}
+  .welcome-scene {height: clamp(110px, 20dvh, 166px)}
+  .scene-brand {display: none}
+  .scene-pilot {inset: 0; flex-direction: row; justify-content: start; gap: 0}
+  .pilot {position: absolute; bottom: -15%; left: 0; height: 116%; width: 46%}
+  .scene-speech {margin-left: 47%; max-width: 50%; padding: 8px 12px; font-size: 13px}
+  .scene-sky::after {width: 38px; height: 38px; top: 8%; right: 22%}
+  .account-close {top: 6px; right: 6px; background: var(--ui-surface); z-index: 1}
+}
+@media(max-height:540px) {
+  .account-panel {padding-block: 16px 6px}
+  .account-panel .mb-area, .account-form {gap: 9px}
+  .account-panel h2 {font-size: 23px}
+  .account-other {margin-top: 0; padding-top: 2px}
+  .account-form input, .account-form .primary {height:44px; margin:0}
+  .account-eye {bottom:0}
+  .account-form label {gap:2px}
+  .welcome-scene {display: none}
+  .member-dialog.account-sheet[open] {grid-template-columns: minmax(0,1fr); width: min(460px, 100vw - 24px)}
 }

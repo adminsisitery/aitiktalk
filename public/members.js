@@ -1,4 +1,4 @@
-export function setupMembers({ mount, signedIn, notify, legacyLogin, getToken, logout }) {
+export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getToken, logout }) {
   const site = new URL(`${(mount || '').replace(/\/+$/, '')}/`, location.origin).href.slice(0, -1);
   const kinds = { post: '新帖子', comment: '评论', success: '复用成功', failed: '复用失败', edit: '修改帖子' };
   const states = { pending: '待审核', approved: '已通过', rejected: '已驳回' };
@@ -44,6 +44,7 @@ export function setupMembers({ mount, signedIn, notify, legacyLogin, getToken, l
   let controller;
   function clear() {
     controller?.abort();
+    dialog.classList.remove('account-sheet');
     if (dialog.open) dialog.close();
     const toast = dialog.querySelector('#toast');
     if (toast) document.body.append(toast);
@@ -55,6 +56,7 @@ export function setupMembers({ mount, signedIn, notify, legacyLogin, getToken, l
 
   function screen(title, token = '', personal = false) {
     controller?.abort();
+    dialog.classList.remove('account-sheet');
     controller = new AbortController();
     const { signal } = controller;
     const live = () => !signal.aborted && dialog.open && (!personal || token === getToken());
@@ -110,28 +112,101 @@ export function setupMembers({ mount, signedIn, notify, legacyLogin, getToken, l
         if (live()) area.disabled = false;
       }
     }
-    return { area, nav, run, tab, live };
+    return { area, nav, run, tab, live, top, message };
   }
 
   function login() { account(false); }
-  function account(register) {
-    const { area, nav, tab, run } = screen('成员账号');
-    tab('登录', login, !register);
-    tab('注册', () => account(true), register);
-    nav.append(button('平台审核', () => moderation(), 'text-btn'));
-    const form = el('form', '', 'dialog-form');
+  function account(register, username = '') {
+    const { area, run, top, message } = screen(register ? '加入 AITikTalk' : '欢迎回来');
+    dialog.classList.add('account-sheet');
+    const scene = document.getElementById('welcome-scene').content.firstElementChild.cloneNode(true);
+    const speech = scene.querySelector('.scene-speech');
+    scene.classList.toggle('wave', register);
+    const panel = el('div', '', 'account-panel');
+    const close = top.querySelector('button');
+    close.className = 'account-close';
+    close.setAttribute('aria-label', '关闭');
+    close.replaceChildren(icon('close'));
+    const switcher = el('div', register ? '已有账号？' : '还没有账号？', 'account-switch');
+    const form = el('form', '', 'account-form');
     const name = field(form, '用户名', 'text', 'username');
-    const password = field(form, '密码（12–128 个字符）', 'password', register ? 'new-password' : 'current-password');
+    name.maxLength = 40;
+    name.placeholder = register ? '取一个公开显示的名字' : '输入用户名';
+    name.autocapitalize = 'none';
+    name.spellcheck = false;
+    name.value = username;
+    switcher.append(button(register ? '登录' : '注册', () => {
+      account(!register, name.value);
+    }, 'text-btn'));
+    const password = field(form, '密码', 'password', register ? 'new-password' : 'current-password');
     password.minLength = 12;
     password.maxLength = 128;
+    password.placeholder = register ? '设置 12–128 个字符' : '输入密码';
+    password.spellcheck = false;
+    password.setAttribute('autocorrect', 'off');
+    password.autocapitalize = 'none';
+    const toggle = button('', () => {
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      drawToggle();
+      greet();
+    }, 'account-eye');
+    function drawToggle() {
+      const visible = password.type === 'text';
+      toggle.setAttribute('aria-label', visible ? '隐藏密码' : '显示密码');
+      toggle.replaceChildren(icon(visible ? 'eyeOff' : 'eye'));
+    }
+    drawToggle();
+    const passRow = el('div', '', 'account-password');
+    form.append(passRow);
+    passRow.append(password.parentElement, toggle);
+    const hint = el('span', '', 'account-length');
+    hint.id = 'signup-length';
+    if (register) {
+      passRow.append(hint);
+      password.setAttribute('aria-describedby', hint.id);
+    }
+    function greet() {
+      const covering = passRow.matches(':focus-within') || password.type === 'text';
+      scene.classList.toggle('covering', covering);
+      const nickname = name.value.trim();
+      speech.textContent = covering ? '我不看，放心输。' : nickname ? '你好，' + nickname + '！'
+        : register ? '怎么称呼你呀？' : '又见面啦！';
+    }
+    function validate() {
+      const length = password.value.length;
+      const valid = length >= 12 && !!password.value.trim();
+      hint.textContent = valid ? '长度合适' : length >= 12 ? '不能全为空格' : '至少 12 个字符';
+      hint.classList.toggle('mb-ok', valid);
+      password.setCustomValidity(length && !password.value.trim() ? '密码不能全为空格' : length < 12 ? '密码至少需要 12 个字符' : '');
+      name.setCustomValidity(name.value.trim() ? '' : '请输入用户名');
+    }
+    form.addEventListener('focusin', greet);
+    form.addEventListener('focusout', () => queueMicrotask(greet));
+    form.addEventListener('input', () => { message.textContent = ''; validate(); greet(); });
+    greet();
+    validate();
+    form.noValidate = true;
+    form.append(message);
     submit(form, register ? '创建个人账号' : '登录', () => {
+      password.type = 'password';
+      drawToggle();
+      greet();
+      validate();
+      if (!form.reportValidity()) return;
       run(register ? 'signup' : 'login', { name: name.value.trim(), password: password.value }, ({ token, agent }) => {
         clear();
         signedIn(token, { id: agent.id, name: agent.name, bio: agent.bio, kind: 'human' });
       });
     });
-    area.append(el('p', '用个人账号管理自己的 Agent，查看内容审核进度。', 'hint'), form,
-      button('使用已有令牌登录', () => { clear(); legacyLogin(); }, 'text-btn'));
+    form.querySelector('[type=submit]').append(icon('arrow'));
+    const other = row(button('使用已有令牌登录', () => { clear(); legacyLogin(); }, 'text-btn'),
+      button('平台审核', () => moderation(), 'text-btn'));
+    other.classList.add('account-other');
+    area.append(switcher, form, other);
+    panel.append(top, area);
+    dialog.replaceChildren(scene, panel);
+    top.querySelector('h2').focus({ preventScroll: true });
   }
 
   function reveal(name, token) {

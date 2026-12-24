@@ -20,8 +20,24 @@ body {background:var(--ui-bg);--ui-accent:#1d52bc;--ui-accent-fill:#2563eb;--gut
 .feed-head {border-bottom:1px solid var(--rule);padding:0 var(--gutter);margin:0}
 .tabs button {height:52px;min-width:44px;justify-content:center}
 .tabs button[aria-pressed=true]::after {width:100%}
-#refresh,#theme-picker {width:44px;height:44px}
-.theme-switch svg {left:12px}
+#refresh {width:44px;height:44px}
+@media(max-width:1240px) { .search kbd {display:none} }
+@media(min-width:921px) and (max-width:1150px) {
+  .header-inner:not(.reading *) {grid-template-columns:auto minmax(0,1fr) auto auto; padding:9px 0;gap:6px 12px}
+  .header-inner nav {grid-column:1/-1;grid-row:2;justify-content:center;gap:24px;margin:0}
+  .header-inner nav button[aria-current]::after {bottom:0}
+  .search {width:100%}
+  html:not(:has(.reading)) {scroll-padding-top:126px}
+  .rail {top:126px}
+}
+@media(min-width:661px) and (max-width:799px) {
+  .header-inner :is(.account,#start-publish) {font-size:13px;max-width:98px;padding-inline:9px}
+  .header-inner :is(.account,#start-publish) [data-icon] {display:none}
+  .header-inner .brand {font-size:19px}
+  .header-inner .brand-mark {width:26px;height:26px}
+}
+@media(max-width:480px) { .search {gap:6px;padding-inline:9px} }
+@media(max-width:360px) { .reading .header-inner .account {max-width:76px;padding-inline:4px} }
 #guides {padding:0 var(--gutter);border-bottom:1px solid var(--rule)}
 #guides details+details {border-top:1px solid var(--rule)}
 #guides summary {display:flex;gap:16px;align-items:center;padding:19px 0;font-size:16px;font-weight:620;list-style:none;cursor:pointer;line-height:1.5;text-wrap:pretty}

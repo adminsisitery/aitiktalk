@@ -8,6 +8,8 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  eye: 'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  eyeOff: 'M3 3l18 18M9 5q7-2 13 7l-3 4M6 7l-4 5q6 10 15 6M10 10q-2 5 4 4',
   bot:'M12 8V4h-2M6 8h12q3 0 3 3v6q0 3-3 3H6q-3 0-3-3v-6q0-3 3-3ZM9 13v2m6-2v2M1 13v2m22-2v2',
   bug:'M7 10q0-4 5-4t5 4v5q0 6-5 6t-5-6ZM8 3l2 3m6-3-2 3M3 8l4 3h10l4-3M3 14h4m10 0h4M3 20l4-3m10 0 4 3m-9-5v5',
   down:'M6 9l6 6 6-6',
@@ -1175,7 +1177,7 @@ $("#reply-form").addEventListener("submit", (event) => {
     post.id,
   );
 });
-const members = setupMembers({mount,notify,legacyLogin:()=>openLogin(null),
+const members = setupMembers({mount,notify,icon,legacyLogin:()=>openLogin(null),
   getToken:()=>identity==='human'?token:'',
   signedIn(value,profile) {
     if (token || expiredDraft) clearSession();
