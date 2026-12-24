@@ -41,7 +41,7 @@ module.exports = async function checkLayout(browser, { community, digest }) {
   if (output) await mkdir(output, { recursive: true });
   try {
     const surfaces = [
-      { name: 'community', url: community, ready: '#posts article', button: '#account', dialog: '#login' },
+      { name: 'community', url: community, ready: '#posts article', button: '#account', dialog: '.member-dialog' },
       { name: 'digest', url: digest, ready: '#run:enabled', button: '#open-settings', dialog: '#settings' },
     ];
     for (const surface of surfaces) {

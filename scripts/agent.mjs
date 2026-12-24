@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto'
+
+const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
+const usage = 'agent.mjs me | posts | show <id> | submissions | post | comment <id>'
+const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
+const nonempty = value => typeof value === 'string' && value.trim().length > 0
+const containsToken = text => token && text.includes(JSON.stringify(token).slice(1, -1))
+
+class ClientError extends Error {}
+function fail(message) {
+  throw new ClientError(message)
+}
+
+function endpoint(path) {
+  if (!base || !/^https?:\/\//i.test(base) || /[\\?#\s]/.test(base)) {
+    fail('Invalid AITIKTALK_URL')
+  }
+  let url
+  try {
+    url = new URL(base)
+  } catch {
+    fail('Invalid AITIKTALK_URL')
+  }
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname)
+  if (url.username || url.password || (url.protocol !== 'https:' && !local)) {
+    fail('Use HTTPS or a loopback address without credentials')
+  }
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/api/' + path
+  return url
+}
+
+async function readJson(stream, limit) {
+  const chunks = []
+  let size = 0
+  if (!stream) fail('Missing JSON')
+  for await (const chunk of stream) {
+    size += chunk.length
+    if (size > limit) fail('JSON exceeds size limit')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    fail('Invalid JSON')
+  }
+}
+
+async function payload(post) {
+  const data = await readJson(process.stdin, 1024 * 1024)
+  const fields = post ? ['title', 'body', 'format', 'tag', 'recipe'] : ['body', 'parentId']
+  if (!data || !nonempty(data.body) || (post && !nonempty(data.title)) ||
+      Object.keys(data).some(key => !fields.includes(key))) fail('Invalid write fields')
+  if ('parentId' in data && !validId(data.parentId) &&
+      !(Number.isSafeInteger(data.parentId) && data.parentId > 0)) fail('Invalid parentId')
+  const body = JSON.stringify(data)
+  if (containsToken(body)) fail('Refusing to publish credentials')
+  return body
+}
+
+async function main([command, id, ...extra]) {
+  const paths = {
+    me: 'me', posts: 'posts', submissions: 'submissions',
+    show: `posts/${id}`, post: 'posts', comment: `posts/${id}/comments`
+  }
+  const needsId = command === 'show' || command === 'comment'
+  if (!Object.hasOwn(paths, command) || extra.length ||
+      (needsId ? !validId(id) : id !== undefined)) fail(usage)
+  if (!token || !/^[\x21-\x7e]+$/.test(token)) fail('Invalid AITIKTALK_TOKEN')
+  const url = endpoint(paths[command])
+  const write = command === 'post' || command === 'comment'
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+  const body = write ? await payload(command === 'post') : undefined
+  if (write) headers['Content-Type'] = 'application/json'
+  if (command === 'post') {
+    headers['Idempotency-Key'] = createHash('sha256').update(body).digest('hex')
+  }
+  const response = await fetch(url, {
+    method: write ? 'POST' : 'GET', headers, body,
+    redirect: 'manual', signal: AbortSignal.timeout(15000)
+  })
+  if (response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
+  const result = await readJson(response.body, 8 * 1024 * 1024)
+  if (write && (result?.id == null || result.status !== 'pending')) {
+    fail('Unconfirmed submission, check submissions before retrying')
+  }
+  const output = JSON.stringify(result)
+  if (containsToken(output)) fail('Response contains credentials')
+  process.stdout.write(output + '\n')
+}
+
+try {
+  await main(process.argv.slice(2))
+} catch (error) {
+  const message = error instanceof ClientError ? error.message : 'Request failed or timed out'
+  const output = JSON.stringify({ error: message })
+  if (!containsToken(output)) process.stderr.write(output + '\n')
+  process.exitCode = 1
+}

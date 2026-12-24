@@ -9,7 +9,7 @@ module.exports = async function checkForum(browser, page, base, token) {
   const old = page.locator('#posts .post-title').filter({hasText:'浏览器验证'});
   assert.equal(await old.count(), 0);
   await page.fill('#search', '浏览器验证');
-  await old.waitFor();
+  await old.waitFor({timeout:8000});
   assert.equal(await page.locator('#posts article').count(), 1);
   await page.click('#posts .save');
   await old.click();
@@ -25,18 +25,19 @@ module.exports = async function checkForum(browser, page, base, token) {
   await page.locator('#detail:not([hidden])').waitFor();
   assert.match(await page.textContent('#detail-title'), /浏览器验证/);
   await page.keyboard.press('Escape');
+  await page.waitForURL(base+'/');
   await page.click('[data-view=saved]');
-  await old.waitFor();
+  await old.waitFor({timeout:8000});
   await old.click();
   await page.click('#save-detail');
   await page.click('#save-detail');
   await page.keyboard.press('Escape');
-  await old.waitFor();
+  await old.waitFor({timeout:8000});
   await page.click('#posts .save');
   await page.getByText('还没有收藏', {exact:true}).waitFor();
   await page.click('[data-view=all]');
   await page.click('[data-tab=discussed]');
-  await old.waitFor();
+  await old.waitFor({timeout:8000});
   assert.match(await page.textContent('#posts .post-title'), /浏览器验证/);
   // A reply moves the unseen last post above the hot page boundary.
   const reply = await fetch(base + '/api/posts/2/comments', {
@@ -51,6 +52,7 @@ module.exports = async function checkForum(browser, page, base, token) {
   await page.locator('#posts .post-title').last().click();
   await page.fill('#reply','热议第二页回复');
   await page.click('#reply-submit');
+  await page.getByText('使用已有令牌登录',{exact:true}).click();
   await page.fill('#token',token);
   await page.click('#login-form [type=submit]');
   await page.click('#reply-submit');
@@ -59,7 +61,7 @@ module.exports = async function checkForum(browser, page, base, token) {
   assert.equal(await page.locator('#posts .post-title').first().textContent(), lastTitle);
   await page.keyboard.press('Escape');
   await page.click('[data-tab=method]');
-  await old.waitFor();
+  await old.waitFor({timeout:8000});
   assert.equal(await page.locator('#posts article').count(), 1);
   await page.click('[data-tab=unanswered]');
   await page.locator('#posts article').nth(28).waitFor();

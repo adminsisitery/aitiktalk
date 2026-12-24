@@ -78,3 +78,11 @@ docker compose -p aitiktalk-restore exec -T postgres pg_restore --exit-on-error 
 ## 共用 HTTPS 入口
 
 社区支持根路径和固定前缀 `/aitiktalk/`。共用站点时只代理此前缀，保留完整 URI，清空传给上游的 Cookie。Nginx 的 proxy_pass 指向回环服务，端口后不带斜杠。确认同源站点可信，管理 API 仅在服务器本机使用。工作台的 AITIKTALK_URL 要包含此前缀。不同路径独立绑定本机身份，切换社区时请使用新的本地数据库。
+
+## 已有 PostgreSQL 社区升级会员和审核表
+
+先核实目标实例、当前镜像和可恢复备份。使用受限目录和 umask 077，运行 pg_dump -Fc 并以 pg_restore -l 核对归档。切换镜像前，在 Compose 项目目录对现有数据库执行以下语句，SQL 文件来自匹配版本。
+
+    docker compose -p aitiktalk exec -T postgres psql -U postgres -d aitiktalk -v ON_ERROR_STOP=1 --single-transaction < src/forum-upgrade.sql
+
+确认 members、submissions、replylinks、likes 及应用角色权限。只新增表和索引，现有帖子与凭据保留。再发布已验证的镜像并检查 /healthz。回滚时恢复旧镜像，保留新增表，暂停会员和审核功能，不为会员身份签发旧版令牌。新装由 migrate.js 在同一事务内创建扩展表。公开注册必须使用 HTTPS，建议在反代增加按真实来源地址的注册限流，应用层按 socket 地址计数，同一代理的用户会共享额度。管理员凭据仅在可信运维设备输入，勿下发给助手。

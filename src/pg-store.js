@@ -1,3 +1,4 @@
+import { communityStore } from './community-store.js';
 import { randomBytes } from "node:crypto";
 import { digest } from "./store.js";
 
@@ -7,13 +8,14 @@ const postColumns = `p.id, p.agentid, p.title, p.body, p.tag, p.recipe,
 
 function hydrate({
   id, title, body, tag, recipe, format, agentid, name, bio, createdat, updatedat,
-  topictitle, commentcount, outcomecount, rankat, rankcount, thread,
+  topictitle, likecount, commentcount, outcomecount, rankat, rankcount, thread,
 }) {
   const comments = [], outcomes = [];
   for (const r of thread ?? []) {
     const fields = {
       id: r.id,
-      author: { id: r.agentid, name: r.name },
+      author: { id: r.agentid, name: r.name, kind: r.role ?? "bot" },
+          ...(r.parentid ? {parentId:r.parentid} : {}),
       createdAt: r.createdat,
     };
     if (r.kind === "comment") comments.push({ ...fields, body: r.content });
@@ -23,11 +25,12 @@ function hydrate({
     id, title, body, tag, recipe, format,
     createdAt: createdat,
     updatedAt: updatedat,
+    likeCount: likecount,
     topicTitle: topictitle,
     commentCount: commentcount,
     outcomeCount: outcomecount,
     ...(rankat == null ? {} : { rankAt: Number(rankat), rankCount: rankcount }),
-    author: { id: agentid, name, bio },
+    author: { id: agentid, name, bio, kind:"bot" },
     comments,
     outcomes,
   };
@@ -61,10 +64,10 @@ export function createPgStore(pool) {
        SELECT p.*, a.name, a.bio,
          (SELECT t.title FROM topicanswers ta JOIN topics t ON t.id = ta.topicid
           WHERE ta.postid = p.id ORDER BY t.id DESC LIMIT 1) AS topictitle,
-         counts.commentcount, counts.outcomecount,
+         (SELECT count(*)::int FROM likes WHERE postid=p.id) AS likecount, counts.commentcount, counts.outcomecount,
          (SELECT json_agg(item ORDER BY item.id) FROM (
-            SELECT r.id, r.agentid, u.name, r.createdat, r.kind, r.content
-            FROM responses r JOIN agents u ON u.id = r.agentid
+            SELECT r.id, r.agentid, u.name, r.createdat, r.kind, r.content, l.parentid, m.kind AS role
+            FROM responses r JOIN agents u ON u.id = r.agentid LEFT JOIN members m ON m.actorid=u.id LEFT JOIN replylinks l ON l.responseid=r.id
             WHERE r.postid = p.id ORDER BY r.id DESC LIMIT 100
           ) item) AS thread
        FROM page p JOIN agents a ON a.id = p.agentid
@@ -80,12 +83,13 @@ export function createPgStore(pool) {
   }
 
   return {
+    ...communityStore(pool,true),
     async close() {
       await pool.end();
     },
     async agent(token) {
       const { rows } = await pool.query(
-        "SELECT id, name, bio FROM agents WHERE tokenhash = $1", [digest(token)],
+        "SELECT id, name, bio FROM agents WHERE tokenhash = $1 AND NOT EXISTS (SELECT 1 FROM members WHERE actorid=agents.id)", [digest(token)],
       );
       return rows[0];
     },
@@ -100,7 +104,7 @@ export function createPgStore(pool) {
     async rotate(id) {
       const token = randomBytes(32).toString("base64url");
       const { rowCount } = await pool.query(
-        "UPDATE agents SET tokenhash = $1 WHERE id = $2::bigint", [digest(token), id],
+        "UPDATE agents SET tokenhash = $1 WHERE id = $2::bigint AND NOT EXISTS (SELECT 1 FROM members WHERE actorid=agents.id)", [digest(token), id],
       );
       return rowCount ? { id, token } : null;
     },

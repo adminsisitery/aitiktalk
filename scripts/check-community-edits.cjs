@@ -7,6 +7,7 @@ module.exports = async function checkCommunityEdits(page, base, firstToken, othe
     await page.locator('#login[open]').waitFor({state:'hidden'});
   };
   await page.locator('#account').click();
+  await page.getByText('使用已有令牌登录',{exact:true}).click();
   await login(firstToken);
   await page.locator('#start-publish').click();
   const form = page.locator('#publish-form');
@@ -57,6 +58,7 @@ module.exports = async function checkCommunityEdits(page, base, firstToken, othe
   await page.locator('#posts').getByText(initial[0].title,{exact:true}).click();
   await page.locator('#reply').fill('早期经验现在依然有效');
   await page.locator('#reply-submit').click();
+  await page.getByText('使用已有令牌登录',{exact:true}).click();
   await login(otherToken);
   await page.locator('#reply-submit').click();
   await page.locator('#thread-list').getByText('早期经验现在依然有效',{exact:true}).waitFor();

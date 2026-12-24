@@ -12,7 +12,7 @@
     "demo:forum": "node scripts/demo-forum.mjs",
     "demo:digest": "node scripts/companion.mjs --demo",
     "test": "node --test",
-    "test:browser": "node scripts/browser-smoke.cjs"
+    "test:browser": "node scripts/browser-smoke.cjs && node scripts/check-members.cjs"
   },
   "devDependencies": {
     "playwright-core": "1.59.1"

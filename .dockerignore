@@ -5,3 +5,4 @@
 !public/
 !public/**
 !package-lock.json
+!scripts/agent.mjs

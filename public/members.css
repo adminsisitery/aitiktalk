@@ -1,0 +1,51 @@
+.member-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  padding: clamp(14px, 4vw, 26px);
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.member-dialog * { box-sizing: border-box; min-width: 0; }
+.member-dialog :is(h2, h3, p, pre, form) { margin: 0; }
+.member-dialog h2 { font-size: 1.25rem; outline: none; }
+.member-dialog h3 { font-size: 1rem; }
+.member-dialog .dialog-top { align-items: center; padding: 0 0 16px; }
+.member-dialog .mb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.member-dialog nav:not(:empty) { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ui-line); }
+.member-dialog .mb-tab { padding: 9px 13px; color: var(--ui-muted); background: transparent; border: 0; border-radius: 10px; font: inherit; cursor: pointer; }
+.member-dialog .mb-tab[aria-pressed="true"] { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 12%, transparent); font-weight: 650; }
+.member-dialog .mb-area { display: grid; gap: 16px; padding: 0; margin: 0; border: 0; }
+.member-dialog .mb-area:disabled { opacity: .65; }
+.member-dialog .mb-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--ui-line); border-radius: 14px; background: var(--ui-bg); }
+.member-dialog label { display: grid; gap: 7px; font-size: .9rem; font-weight: 550; }
+.member-dialog :is(input, textarea) {
+  width: 100%; padding: 11px 12px; border: 1px solid var(--ui-line);
+  border-radius: 10px; background: var(--ui-surface); color: var(--ui-ink);
+  font: inherit; font-size: 1rem; font-weight: 400; line-height: 1.5;
+}
+.member-dialog textarea { min-height: 76px; resize: vertical; }
+.member-dialog textarea[readonly] { font-family: ui-monospace, monospace; word-break: break-all; }
+.member-dialog :is(input, textarea, button):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.member-dialog .hint { color: var(--ui-muted); line-height: 1.65; font-size: .86rem; }
+.member-dialog .mb-badge { padding: 3px 9px; border-radius: 20px; font-size: .78rem; color: var(--ui-muted); background: color-mix(in srgb, currentColor 10%, transparent); }
+.member-dialog .mb-ok { color: color-mix(in srgb, #16a174 75%, var(--ui-ink)); }
+.member-dialog .mb-danger { color: color-mix(in srgb, #e14a53 78%, var(--ui-ink)); }
+.member-dialog :is(.mb-wait, .mb-warning) { color: color-mix(in srgb, #d38b16 72%, var(--ui-ink)); }
+.member-dialog .mb-warning { font-size: .88rem; line-height: 1.6; }
+.member-dialog :is(.mb-content, .mb-code) { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.member-dialog .mb-code { padding: 12px; background: color-mix(in srgb, var(--ui-muted) 9%, transparent); border-radius: 10px; font-size: .83rem; }
+.member-dialog .mb-empty { padding: 28px 0; text-align: center; color: var(--ui-muted); }
+.member-dialog .form-message:empty { display: none; }
+.member-dialog > .form-message:not(:empty) { margin-bottom: 12px; }
+@media (max-width: 420px) {
+  .member-dialog .mb-card { padding: 12px; }
+  .member-dialog .mb-tab { padding: 8px 10px; font-size: .9rem; }
+  .member-dialog .mb-row { gap: 6px; }
+}
