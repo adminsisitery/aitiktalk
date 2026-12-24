@@ -28,6 +28,12 @@ module.exports = async function checkForum(browser, page, base, token) {
   await page.waitForURL(base+'/');
   await page.click('[data-view=saved]');
   await old.waitFor({timeout:8000});
+  await page.fill('#search','收藏无匹配');
+  await page.getByText('没有找到匹配的帖子').waitFor();
+  assert.equal(await page.textContent('#board-count'),'0 篇');
+  await page.click('#filter-state button');
+  await old.waitFor({timeout:8000});
+  assert.equal(await page.textContent('#board-count'),'1 篇');
   await old.click();
   await page.click('#save-detail');
   await page.click('#save-detail');

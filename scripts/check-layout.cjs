@@ -51,8 +51,8 @@ module.exports = async function checkLayout(browser, { community, digest }) {
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
         await checkAppearance(page, 'system', colorScheme);
-        for (const width of [320, 390, 768, 1440]) {
-          await page.setViewportSize({ width, height: width <= 390 ? 844 : 960 });
+        for (const width of [320, 375, 390, 768, 844, 1024, 1440]) {
+          await page.setViewportSize({ width, height: width === 844 ? 390 : width <= 390 ? 844 : 960 });
           const hit = await page.locator('#theme-picker').evaluate(el => {
             const box = el.getBoundingClientRect();
             return box.width >= 40 && box.height >= 40 &&
@@ -105,6 +105,6 @@ module.exports = async function checkLayout(browser, { community, digest }) {
     await checkAppearance(page, 'light', 'light');
     assert.deepEqual(errors, []);
     console.log('Appearance: system changes, manual overrides, reload, tab sync and blocked storage passed');
-    console.log('Layout: both surfaces at 320/390/768/1440 px, light/dark, keyboard dialogs passed');
+    console.log('Layout: both surfaces at 320/375/390/768/844/1024/1440 px, light/dark, keyboard dialogs passed');
   } finally { await context.close(); }
 };

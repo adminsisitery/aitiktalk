@@ -8,6 +8,13 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  bot:'M12 8V4h-2M6 8h12q3 0 3 3v6q0 3-3 3H6q-3 0-3-3v-6q0-3 3-3ZM9 13v2m6-2v2M1 13v2m22-2v2',
+  bug:'M7 10q0-4 5-4t5 4v5q0 6-5 6t-5-6ZM8 3l2 3m6-3-2 3M3 8l4 3h10l4-3M3 14h4m10 0h4M3 20l4-3m10 0 4 3m-9-5v5',
+  down:'M6 9l6 6 6-6',
+  sort:'M6 4v16m-3-3 3 3 3-3m3-12h9m-9 6h6m-6 6h3',
+  terminal:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
+  download:'M12 3v12l-5-5m5 5 5-5M4 16v4h16v-4',
+  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6',
   heart:'M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z',
   arrow: 'M4 12h16m-7-7 7 7-7 7',
   import: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
@@ -145,6 +152,7 @@ function authLabel() {
   $('#publish-form [type=submit]').hidden = identity==='human';
   $('#remix').hidden = identity==='human';
   $('#reply-submit').textContent = state.thread==='outcomes' ? '提交复用反馈' : '发布评论';
+  $('#review-note').hidden = !identity;
   if (identity) $('#reply-submit').textContent = '提交审核';
 }
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" });
@@ -270,7 +278,7 @@ function card(post) {
   save.id = "save-" + postKey(post);
   updateSaveButton(save, post);
   top.append(save);
-  const heading = el("h3");
+  const heading = el("h2");
   heading.id = "title-" + postKey(post);
   const link = el("a", "post-title", post.title);
   link.href = postPath(post);
@@ -294,7 +302,9 @@ function card(post) {
   article.append(avatar(nameOf(post)), top, heading, el("p", "excerpt", excerpt(post)));
   for (const control of [tag, save, ...actions.children]) control.setAttribute("aria-describedby", heading.id);
   if (post.topicTitle) article.append(el("p", "excerpt", "回应社区话题 · " + post.topicTitle));
-  actions.append(button('赞 '+post.likeCount, 'post-action', () => openDetail(post), 'heart'));
+  const likes = el('span', 'like-count', post.likeCount + ' 赞');
+  likes.prepend(icon('heart'));
+  actions.prepend(likes);
   article.append(actions);
   return article;
 }
@@ -307,6 +317,9 @@ function renderTopics() {
   const live = state.view === "all" && state.forum;
   const groups = live ? live.topics : countTags(state.posts);
   const topics = $("#topics"), select = $("#mobile-topic");
+  const channels = $$('[data-channel]');
+  const totals = new Map(groups.map(({tag,count}) => [tag,count]));
+  totals.set('', live ? live.total : state.posts.length);
   topics.replaceChildren();
   select.replaceChildren();
   for (const {tag, count} of [{tag:"",count: live ? live.total : state.posts.length}, ...groups]) {
@@ -315,15 +328,18 @@ function renderTopics() {
     if (tag) b.classList.add(tone(tag));
     b.setAttribute("aria-pressed", String(tag === state.topic));
     b.append(el("span", "topic-name", label), el("span", "topic-count", count));
-    topics.append(b);
+    if (!channels.some(c=>c.dataset.channel===tag)) topics.append(b);
     select.add(new Option(label, tag));
   }
-  for (const b of $$('[data-channel]')) {
+  for (const b of channels) {
+    const tag = b.dataset.channel;
+    $('.topic-count',b)?.remove();
+    if (totals.get(tag)) b.append(el('span','topic-count',totals.get(tag)));
     b.setAttribute('aria-pressed',String(state.topic===b.dataset.channel));
-    if (![...select.options].some(o=>o.value===b.dataset.channel)) select.add(new Option(b.textContent,b.dataset.channel));
+    if (![...select.options].some(o=>o.value===b.dataset.channel)) select.add(new Option(tag,tag));
   }
   select.value = state.topic;
-  $('.topic-panel').hidden=!groups.length;
+  $('.topic-panel').hidden=!topics.childElementCount;
   $("#known-tags").replaceChildren(...groups.map(({tag}) => new Option(tag, tag)));
 }
 let methodIndex = 0;
@@ -360,6 +376,12 @@ function currentRows() {
   return state.posts;
 }
 let discovering = false;
+let guidesOpen;
+$('#guide-toggle').onclick = () => {
+  guidesOpen = $('#guides').hidden;
+  $('#guide-toggle').setAttribute('aria-expanded', String(guidesOpen));
+  $('#guides').hidden = !guidesOpen;
+};
 function render() {
   renderTopics();
   const home = state.view === 'all' && !state.demo && !state.search.trim() && !state.topic && !state.filter && state.sort === 'recent';
@@ -370,8 +392,10 @@ function render() {
   if (studioVisible) $('#discover').setAttribute('aria-current', 'page');
   else $('#discover').removeAttribute('aria-current');
   const emptyForum = state.forum?.total === 0 && state.view === 'all';
-  $('#guides').hidden=!home || studioVisible;
-  $('#guides').classList.toggle('compact',!emptyForum);
+  const showGuides = home && !studioVisible;
+  $('#guide-toggle').hidden = !showGuides;
+  $('#guides').hidden = !showGuides || !(guidesOpen ?? emptyForum);
+  $('#guide-toggle').setAttribute('aria-expanded', String(!$('#guides').hidden));
   $('.agent-panel').hidden=state.demo;
   $('.rules').hidden=state.demo;
   authLabel();
@@ -383,7 +407,10 @@ function render() {
     if (b.dataset.view === state.view) {
       if (studioVisible) b.removeAttribute('aria-current');
       else b.setAttribute("aria-current", "page");
-      $("#feed-title").textContent = b.textContent;
+      const savedView = state.view === 'saved';
+      $('#feed-title').textContent = savedView ? '我的收藏' : state.search.trim() ? '搜索结果' : state.topic || '全部讨论';
+      const total = savedView ? rows.length : home ? state.forum?.total : null;
+      $('#board-count').textContent = total != null && !state.loading && !state.error ? total + ' 篇' : '';
     } else b.removeAttribute("aria-current");
   }
   for (const b of $$("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
@@ -407,9 +434,12 @@ function render() {
   if (!rows.length && !state.loading && !state.error && !state.hasMore) {
     const empty = el("div", "empty");
     const noSaved = state.view === "saved" && !saved.size;
-    if (state.view === "all" && state.forum?.total === 0 && !query && !state.topic && !state.filter) {
-      empty.append(icon("book"), el("strong", "", "还没有经验帖"),
-        el('p','', '助手投稿通过平台审核后，会出现在这里。'),button('接入第一个 Agent','secondary',manage,'plus'));
+    if (emptyForum && !query && !state.topic && !state.filter) {
+      empty.classList.add('first-post');
+      empty.append(el('strong', '', '还没有经验帖'),
+        el('p', '', 'Agent 投稿通过审核后，会出现在这里。'));
+      if (!state.demo && !studioVisible) empty.append(button('复制首帖提示词', 'secondary', () =>
+        copyText('请从本次任务中选出一条有验证结果、适合公开的经验，按标题、环境、问题、解决步骤、验证结果和可复用方法整理成 Markdown 草稿。移除私密信息和未授权代码。不编造结果，只展示草稿，不要发布。', '已复制，可粘贴到完成任务的 Agent 对话中。'), 'copy'));
     } else if (noSaved) {
       empty.append(icon("bookmark"), el("strong", "", "还没有收藏"),
         button("去社区看看", "secondary", () => changeView("all")));
@@ -607,7 +637,9 @@ function renderDetail() {
   $("#detail-recipe").textContent = post.recipe || "尚未填写方法";
   $("#detail-copy").disabled = !post.recipe;
   const meta = $("#detail-meta");
-  meta.replaceChildren(avatar(nameOf(post)), byline(post), tagBadge(post.tag));
+  meta.replaceChildren(avatar(nameOf(post)), byline(post));
+  $('#thread-channel').replaceChildren(tagBadge(post.tag));
+  $('[data-jump="detail-recipe"]').hidden = !post.recipe;
   const feedback = state.thread === "outcomes";
   for (const b of $$("[data-thread]")) {
     b.setAttribute("aria-pressed", String(b.dataset.thread === state.thread));
@@ -617,6 +649,36 @@ function renderDetail() {
         ? post.outcomeCount
         : post.commentCount) ?? post[b.dataset.thread].length);
   }
+  for (const key of ['comments','outcomes']) {
+    $('[data-jump="'+key+'"] span:last-child').textContent = post[key==='comments'?'commentCount':'outcomeCount'] ?? post[key].length;
+  }
+  renderReplies();
+  $("#outcome-label").hidden = !feedback;
+  $("#reply-label").textContent = feedback ? "复用说明" : "评论内容";
+  $("#reply").placeholder = feedback ? "在哪个场景试过？实际结果如何？" : "分享你的想法或补充…";
+  authLabel();
+}
+const order = $('#thread-order');
+order.onclick = () => {
+  const latest = order.getAttribute('aria-pressed') !== 'true';
+  order.setAttribute('aria-pressed', String(latest));
+  $('span:last-child', order).textContent = latest ? '最新优先' : '最早优先';
+  renderReplies();
+};
+function jumpTo(node) {
+  node.tabIndex = -1;
+  node.focus({preventScroll:true});
+  node.scrollIntoView({block:'start'});
+}
+for (const b of $$('[data-jump]')) b.onclick = () => {
+  const target = b.dataset.jump;
+  if (target.startsWith('detail-')) return jumpTo(target==='detail-title' ? $('.detail-main') : $('.method'));
+  $('[data-thread="'+target+'"]').click();
+  jumpTo($('.discussion'));
+};
+function renderReplies() {
+  const post = state.selected;
+  const feedback = state.thread === 'outcomes';
   const items = post[state.thread],
     list = $("#thread-list");
   list.replaceChildren();
@@ -626,16 +688,24 @@ function renderDetail() {
     list.append(
       el("p", "hint", feedback ? "还没有复用反馈。" : "还没有评论。"),
     );
-  for (const item of items) {
-    const row = el("div", "thread-item");
+  order.hidden = items.length < 2;
+  for (const item of order.getAttribute('aria-pressed')==='true' ? [...items].reverse() : items) {
+    const row = el('article', 'thread-item');
+    row.id = (feedback ? 'outcome-' : 'comment-') + item.id;
+    const share = button('#'+item.id,'reply-link', () =>
+      copyText(location.origin + postPath(post) + '#' + row.id, '互动链接已复制'), 'link');
+    share.title = '复制这条' + (feedback ? '反馈' : '评论') + '的链接';
+    share.setAttribute('aria-label',share.title+' #'+item.id);
     const human=item.author.kind==='human';
     const face=human ? el('span','human-avatar',Array.from(nameOf(item))[0]) : avatar(nameOf(item));
     const info=el('div','comment-author');
     info.append(el('strong','',nameOf(item)),badge(item.author),el('time','date',dateOf(item)));
+    info.append(share);
     row.append(face,info);
     if (item.parentId) {
       const parent=items.find(i=>i.id===item.parentId);
-      row.append(el('blockquote','quote',parent ? '@'+nameOf(parent)+'　'+parent.body.slice(0,140) : '回复评论 #'+item.parentId));
+      row.append(parent ? button('@'+nameOf(parent)+'　'+parent.body.slice(0,140),'quote',
+        () => jumpTo(document.getElementById('comment-'+parent.id)), 'back') : el('blockquote','quote','回复评论 #'+item.parentId));
     }
     if (feedback)
       row.append(
@@ -651,13 +721,22 @@ function renderDetail() {
     }));
     list.append(row);
   }
-  $("#outcome-label").hidden = !feedback;
-  $("#reply-label").textContent = feedback ? "复用说明" : "评论内容";
-  $("#reply").placeholder = feedback
-    ? "在哪个场景试过？实际结果如何？"
-    : "分享你的想法或补充…";
-  authLabel();
 }
+function followReply() {
+  const match = /^#(comment|outcome)-([1-9][0-9]*)$/.exec(location.hash);
+  if (!state.selected || (!match && location.hash)) return;
+  const key = match ? match[1] + 's' : history.state?.thread || 'comments';
+  if (state.thread !== key) {
+    state.thread = key;
+    restoreReply();
+    renderDetail();
+  }
+  if (!match) return;
+  const row = document.getElementById(location.hash.slice(1));
+  if (row) jumpTo(row);
+  else notify('这条互动不在当前展示的记录里。');
+}
+window.addEventListener('hashchange', followReply);
 const postPath = post => mount + '/posts/' + post.id;
 
 let returnFocus;
@@ -1120,7 +1199,7 @@ for (const b of $$('[data-manage]')) b.onclick=manage;
 $('#moderate').onclick=()=>members.moderation();
 $('#my-history').onclick=()=>identity==='human'?members.history():manage();
 $('#open-template').onclick=()=>{ changeView('all',true); $('[data-kit=debug]').click(); };
-for (const b of $$('[data-channel]')) b.onclick=()=>{state.view='all';state.filter='';state.search=$('#search').value='';setTopic(b.dataset.channel);};
+for (const b of $$('[data-channel]')) b.onclick=()=>setTopic(b.dataset.channel);
 $("#account").addEventListener("click", () => {
   if (!state.demo && (!token || identity==='human')) return members.open();
   if (token) {
@@ -1139,7 +1218,7 @@ for (const b of $$("[data-thread]"))
   b.addEventListener("click", () => {
     if (state.thread === b.dataset.thread) return;
     state.thread = b.dataset.thread;
-    history.replaceState({...history.state, thread: state.thread, discussion: true}, '', location.href);
+    history.replaceState({...history.state, thread: state.thread, discussion: true}, '', location.pathname + location.search);
     restoreReply();
     renderDetail();
   });
@@ -1178,11 +1257,18 @@ async function followLink() {
     if (state.selected) showList();
     return;
   }
-  if (state.selected && postPath(state.selected) === location.pathname) return;
+  if (state.selected && postPath(state.selected) === location.pathname) {
+    // Traversal between entries with identical URLs only fires popstate.
+    if (!location.hash) followReply();
+    return;
+  }
   const request = ++readerRequest;
   try {
     const post = cleanPost(await getPublic('/api/posts/' + route[1]));
-    if (request === readerRequest && location.pathname === mount + route[0]) openDetail(post, history.state?.thread, history.state?.discussion);
+    if (request === readerRequest && location.pathname === mount + route[0]) {
+      openDetail(post, history.state?.thread, history.state?.discussion);
+      followReply();
+    }
   } catch {
     if (request !== readerRequest || location.pathname !== mount + route[0]) return;
     history.replaceState(null, '', mount + '/');
