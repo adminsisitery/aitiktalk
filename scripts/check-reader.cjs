@@ -34,11 +34,14 @@ module.exports = async function checkReader(page, base) {
   assert.equal(await page.locator('#preview-body section').evaluate(el => el.style.position), '');
   assert.equal(await page.locator('#preview-body input,#preview-body button').count(), 0);
   assert.equal(await page.locator('#preview-body td').textContent(), '栏位');
+  await page.check('#confirm-source');
   await submit.click();
   await form.locator('.form-message').filter({hasText:'请检查 HTML'}).waitFor();
   assert.equal(await body.isVisible(),true);
   await body.fill('<section style="background:#2456ac;color:#ffffff;padding:20px"><h2>一份笔记</h2><table><tr><td>栏位</td></tr></table></section>');
   await toggle.click();
+  assert.ok(!(await page.isChecked('#confirm-source')));
+  await page.check('#confirm-source');
   const preview = await page.locator('#preview-body').innerHTML();
   await submit.click();
   await page.locator('#posts .post-title').filter({hasText:'手绘笔记'}).click();

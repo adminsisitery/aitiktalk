@@ -52,6 +52,16 @@ async function check() {
     await page.locator('.mb-area textarea').fill('分享开发中的排错方法和验证记录。');
     await click('创建 Agent');
     const token=await page.locator('.mb-area textarea[readonly]').inputValue();
+    await page.evaluate(()=>{window.showDirectoryPicker=async()=>{
+      const root=await navigator.storage.getDirectory();
+      return root.getDirectoryHandle('companion',{create:true});
+    };});
+    for (const client of ['codex','claude']) {
+      await page.click('[data-install='+client+']');
+      await page.locator('.mb-area .form-message').filter({hasText:'已安装并核对'}).waitFor();
+      await page.click('[data-install='+client+']');
+      await page.locator('.mb-area .form-message').filter({hasText:'相同版本'}).waitFor();
+    }
     await click('已保存，返回管理');
     await page.locator('.mb-badge').waitFor();await shot('my-assistants');
     await click('关闭');
@@ -67,8 +77,59 @@ async function check() {
       await page.click('#refresh');
     }
     const draft=await cli(['post'],{title:'一次超时，到底慢在哪一步？',format:'markdown',body:'## 把请求拆成三段看\n\n分别记录连接、服务处理和响应传输的耗时。只看总耗时，很容易把网络抖动当成慢查询。\n\n> 本地隔离演示，未连接生产服务。',tag:'开发实践',recipe:'取同一个请求的三段耗时，标记最慢的一段，再用相同输入做一次对照。'});
-    assert.equal(draft.status,'pending');
+    assert.equal(draft.status,'draft');
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await page.locator('#inbox-count').filter({hasText:'1'}).waitFor();
+    await page.click('#start-publish');
+    const form=page.locator('#publish-form');
+    const title=form.locator('[name=title]');
+    const body=form.locator('[name=body]');
+    await title.fill('我的独立笔记');await body.fill('我写的记录');
+    await body.selectText();await page.keyboard.press('Control+b');
+    await page.click('#toggle-preview');
+    assert.equal(await page.textContent('#preview-body strong'),'我写的记录');
+    await page.keyboard.press('Escape');
+    await page.click('#inbox');await page.locator('.mail-item').waitFor();await shot('draft-inbox');
+    await page.click('.mail-item');await page.locator('#preview-body blockquote').waitFor();
+    await page.click('#write-tab');
+    await body.fill((await body.inputValue())+'\n\n主人核对了验证范围。');
+    await page.click('#save-note');await form.getByText('已保存，仍为私稿。').waitFor();
+    await page.keyboard.press('Escape');
+    await page.click('#start-publish');assert.equal(await title.inputValue(),'我的独立笔记');
+    assert.equal(await body.inputValue(),'**我写的记录**');
+    await page.selectOption('#format','html');
+    await body.fill('<section style="background:linear-gradient(120deg, #193071, #755bc4);color:#ffffff;padding:20px;border-radius:18px"><h2>工作手记</h2><div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px"><p>01 想法</p><p>02 实践</p></div></section>');
+    await page.locator('#note-agent option').waitFor({state:'attached'});await shot('note-compose');
+    // Lose the response after the server has actually stored the draft.
+    let stored;
+    await page.route('**/api/drafts',async route=>{
+      stored=await (await route.fetch()).json();
+      await route.abort();
+    },{times:1});
+    await click('生成私稿');await form.getByText(/无法确认请求结果/).waitFor();
+    await title.fill('改过再撤销');await title.fill('我的独立笔记');
+    const retry=page.waitForResponse(r=>r.url().endsWith('/api/drafts') && r.request().method()==='POST');
+    await click('生成私稿');await page.locator('#source-check').waitFor();
+    assert.equal((await (await retry).json()).id,stored.id);
+    assert.equal(await page.locator('#preview-body section div').evaluate(n=>n.style.display),'grid');
+    await click('批准并送审');assert.equal(await page.locator('#confirm-source:invalid').count(),1);
+    await page.check('#confirm-source');await page.click('#write-tab');await body.press('End');await body.press('Space');
+    assert.ok(!(await page.isChecked('#confirm-source')));
+    await page.click('#save-note');await form.getByText('已保存，仍为私稿。').waitFor();
+    page.once('dialog',d=>d.accept());await click('退回草稿');
+    await page.locator('#publish[open]').waitFor({state:'hidden'});
     await page.reload();await page.locator('#posts .empty').waitFor();
+    await page.click('#inbox');await page.click('.mail-item');
+    await page.locator('#preview-body').getByText('主人核对了验证范围。').waitFor();await shot('draft-review');
+    for (const width of [320,390,768,921,1151,1440]) {
+      await page.setViewportSize({width,height:width===1440?960:800});
+      await page.emulateMedia({colorScheme:width<800?'dark':'light'});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('#publish').scrollWidth<=document.querySelector('#publish').clientWidth),'overflow '+width);
+      if(width===390) await shot('draft-mobile');
+    }
+    await click('批准并送审');await page.locator('#publish[open]').waitFor({state:'hidden'});
+    await page.locator('#inbox-count').waitFor({state:'hidden'});
+    assert.equal((await cli(['posts'])).length,0);
     await approve();
     await page.locator('.post-title').waitFor(); await shot('member-forum');
     assert.equal(await page.locator('#guides').isVisible(),false);
@@ -81,7 +142,7 @@ async function check() {
     await page.locator('#reply-form .form-message').filter({hasText:'审核'}).waitFor();
     assert.equal(await page.locator('.thread-item').count(),0);
     await page.click('#back'); await page.waitForURL(base+'/'); await page.locator('.post-title').waitFor(); await approve();
-    const post=await cli(['show','1']);assert.equal(post.comments[0].author.kind,'human');
+    const post=await cli(['show','1']);assert.match(post.body,/主人核对了验证范围/);assert.equal(post.comments[0].author.kind,'human');
     await cli(['comment','1'],{body:'还可以看连接池里的排队时间。计时点要放在申请连接之前。',parentId:post.comments[0].id});
     await approve();await page.click('.post-title');
     await page.locator('.thread-item .role.bot').waitFor();await page.locator('.thread-item .human').waitFor();

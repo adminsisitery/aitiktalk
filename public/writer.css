@@ -1,0 +1,104 @@
+#source-check {font-size:14px}
+#raw-body {white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;background:var(--ui-bg);padding:12px;border-radius:12px;user-select:text}
+#source-check label {display:flex;align-items:center;cursor:pointer;min-height:44px}
+#source-check input {width:18px;min-height:18px;height:18px;flex:none}
+/* Shared notebook and private review workspace */
+.user-actions,.paper-name,.paper-tabs,.paper-tabs button,#writing-tools,.paper-meta,#paper-author,.paper-group h3,.paper-group>span {display:flex;align-items:center;gap:8px;min-width:0}
+.user-actions {gap:5px}
+#inbox {width:44px;height:44px;position:relative;flex:none}
+#inbox .icon {width:22px;height:22px}
+#inbox-count {position:absolute;top:0;right:0;background:#c62b51;color:white;font:650 12px/18px var(--ui-font);padding-inline:4px;min-width:18px;border-radius:12px;box-shadow:0 0 0 2px var(--ui-surface)}
+.mail-item {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px;border:1px solid var(--ui-line);border-radius:16px;text-align:left;overflow-wrap:anywhere}
+.mail-item:hover {background:var(--ui-bg);border-color:var(--ui-accent)}
+.mail-text {display:grid;gap:4px}
+.mail-text strong {font-size:18px;line-height:1.45}
+.mail-item>.icon,.paper-name [data-icon] {color:var(--ui-accent)}
+.note-excerpt {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ui-muted);font-size:14px;overflow-wrap:anywhere}
+.entry .note-excerpt {margin-bottom:8px}
+.review-preview {contain:layout paint;max-height:440px;overflow:auto;overflow-wrap:anywhere;padding:16px;border-radius:10px;background:var(--ui-surface);font-size:16px;line-height:1.9}
+.member-dialog summary {cursor:pointer;color:var(--ui-accent);padding:10px 0;font-size:14px}
+.member-dialog :is(.mb-tab,.secondary,.primary),#book button,#publish button {min-height:44px}
+#publish {width:min(1050px,100vw - 36px);max-height:94dvh;scroll-padding-block:80px 104px;border-radius:22px}
+#publish .dialog-top {padding:12px 22px}
+.paper-name {gap:12px;font-size:15px;color:var(--ui-muted)}
+.paper-name [data-icon] {background:var(--ui-tint);width:36px;height:36px;border-radius:11px}
+#publish-title {font-size:17px;color:var(--ui-ink)}
+#publish-form {grid-template-columns:minmax(0,1fr) minmax(210px,24%);gap:0 28px;padding:26px 30px 0}
+.manuscript,.paper-side {display:grid;align-content:start;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#publish-form [name=title] {font:bold clamp(22px,2.2vw,28px)/1.4 var(--ui-font);border:0;padding:0 4px;letter-spacing:-.025em;border-radius:4px}
+#publish-form :is(input,textarea)::placeholder {color:var(--ui-muted);opacity:1;font-weight:400}
+#publish-form [name=title]::placeholder {font-weight:600}
+.paper-body {border:1px solid var(--ui-line);border-radius:14px;overflow:clip}
+.paper-body:has(textarea:focus) {border-color:var(--ui-accent);box-shadow:0 0 0 3px var(--ui-tint)}
+.paper-tabs {border-bottom:1px solid var(--ui-line);padding:6px 10px 0;gap:0;background:var(--ui-bg)}
+.paper-tabs button,#writing-tools button {justify-content:center;color:var(--ui-muted);font-size:14px;font-weight:550;min-width:44px;border-radius:8px}
+.paper-tabs button {padding:0 16px;border:1px solid transparent;border-radius:10px 10px 0 0;margin-bottom:-1px}
+.paper-tabs button[aria-pressed=true] {color:var(--ui-ink);border-color:var(--ui-line);background:var(--ui-surface);border-bottom-color:var(--ui-surface)}
+.paper-tabs button:hover,#writing-tools button:hover {color:var(--ui-accent);background:var(--ui-tint)}
+#publish-form #format {min-height:44px;background:transparent;border:none;font-size:14px;font-weight:550;margin-left:auto;cursor:pointer}
+#format option {background:var(--ui-surface)}
+#writing-tools {padding:3px 12px;gap:0;flex-wrap:wrap;border-bottom:1px solid var(--rule)}
+#writing-tools button {font-size:17px}
+#writing-tools button:nth-child(2) {font-weight:850}
+#writing-tools button:nth-child(3) {font:italic bold 20px Georgia,serif}
+#writing-tools button:nth-child(5) {font:600 14px ui-monospace,monospace}
+#publish-form #editor textarea {display:block;border:none;border-radius:0;outline:none;padding:18px;min-height:240px;line-height:1.8}
+#publish-form #preview {padding:20px;border:none;min-height:340px}
+#character-count {margin-left:auto}
+.paper-meta {padding:10px 16px;justify-content:space-between;border-top:1px solid var(--rule);color:var(--ui-muted);font-size:12px}
+#format-help {margin:0}
+#character-count {font-variant-numeric:tabular-nums;white-space:nowrap}
+#publish-form .recipe-field {gap:10px}
+.paper-side {border-left:1px solid var(--rule);padding:10px 0 10px 24px}
+.paper-group {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.paper-group + .paper-group {padding-top:20px;border-top:1px solid var(--rule)}
+.paper-group h3,.paper-group>span {font-weight:650;font-size:14px}
+.paper-group p,#paper-author {color:var(--ui-muted);font-size:14px;line-height:1.75}
+#paper-author .avatar {width:32px;height:32px;flex:none}
+.paper-footer {position:sticky;bottom:0;grid-column:1/-1;padding:16px 0;margin-top:24px;border-top:1px solid var(--ui-line);background:var(--ui-surface);z-index:1}
+.paper-footer .form-message {margin-bottom:8px}
+#publish-form .form-actions {align-items:center}
+#reject-note {margin-right:auto;color:#b62c48}
+[data-theme=dark] #reject-note {color:#ffa1af}
+#publish .primary,#publish .secondary {border-radius:12px;padding-inline:20px}
+#publish .icon-btn {width:44px}
+@media(max-width:840px) {
+  #publish-form {grid-template-columns:minmax(0,1fr);gap:18px;padding:18px 18px 0}
+  .paper-side {border:0;border-top:1px solid var(--rule);padding:14px 0 0;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .paper-group+.paper-group {padding:0;border:0}
+  .paper-group {align-content:start}
+  .paper-group:last-child {grid-column:1/-1;gap:3px}
+  .paper-footer {margin-top:0}
+}
+@media(max-width:660px) {
+  #publish {width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;margin:0}
+  #publish .dialog-top {padding:6px 12px}
+  #publish-form {padding:14px 12px 0;gap:14px}
+  #publish-form .manuscript {gap:12px}
+  #publish-form #editor textarea {padding:13px;min-height:210px;height:34dvh;font-size:16px}
+  #publish-form #preview {padding:14px;min-height:calc(34dvh + 50px)}
+  #publish .paper-tabs button {padding:0 12px;font-size:14px}
+  .paper-tabs .icon {display:none}
+  #publish-form .paper-tabs {padding-inline:6px}
+  #publish-form #format {font-size:14px;padding-inline:4px}
+  .paper-meta {padding:8px 12px}
+  #format-help {font-size:12px}
+  #publish .form-actions button {font-size:13px;padding-inline:8px}
+  .paper-footer {padding:10px 0 max(10px,env(safe-area-inset-bottom))}
+  .paper-side {gap:12px}
+  .paper-group p,#paper-author {font-size:13px}
+  .mail-item {padding:12px;gap:8px}
+  .mail-item .avatar {width:32px;height:32px}
+}
+@media(max-width:420px) {
+  .user-actions:has(#inbox:not([hidden])) .account {max-width:64px}
+  .reading .user-actions:has(#inbox:not([hidden])) .account {max-width:44px;padding:0;justify-content:center}
+  .reading .user-actions:has(#inbox:not([hidden])) #account-label {position:absolute;clip-path:inset(50%);width:1px}
+  .reading .user-actions:has(#inbox:not([hidden])) .account .icon {display:block}
+  .reading .user-actions {gap:0}
+  .reading .header-inner:has(#inbox:not([hidden])) .brand {font-size:16px}
+  .reading .header-inner:has(#inbox:not([hidden])) .brand-mark {display:none}
+}
+.companion-intro {display:grid;gap:10px;padding:18px;border:1px solid var(--ui-line);border-radius:16px;background:var(--ui-tint)}
+.companion-intro strong {font-size:18px}
+#link-companion {min-height:44px;justify-self:start}

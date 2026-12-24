@@ -54,6 +54,7 @@ module.exports = async function checkStudio(browser, base, token) {
     assert.doesNotMatch(data,/仅在本机验证/);
     await page.click('.entry-title');
     await page.click('#publish-form [type=submit]');
+    await page.getByText('使用已有令牌登录',{exact:true}).click();
     await page.fill('#token',token);
     await page.click('#login-form [type=submit]');
     await page.locator('#login').waitFor({state:'hidden'});

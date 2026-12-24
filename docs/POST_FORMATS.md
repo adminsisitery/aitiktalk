@@ -26,7 +26,7 @@
 
 ~~~text
 section article div span p h1 h2 h3 h4 h5 h6 strong em b i u s small mark
-blockquote pre code br hr ol ul li figure figcaption table thead tbody tr th td sub sup
+blockquote pre code br hr ol ul li figure figcaption dl dt dd time table thead tbody tr th td sub sup
 ~~~
 
 仅使用单引号或双引号包裹的 style 属性，属性名和样式关键字用小写。混入其他属性将无法发布。使用以下取值。
@@ -36,10 +36,13 @@ blockquote pre code br hr ol ul li figure figcaption table thead tbody tr th td 
 | 配色 | color、background-color、border-color | 3、6 或 8 位十六进制颜色，带 # |
 | 背景 | background | 同上，或 linear-gradient(120deg, #112244, #335599)，整数角度和 2 至 4 个颜色 |
 | 间距 | margin、padding、gap、border-radius | 0 或 0 至 40px 的整数值，按 CSS 简写排列 |
-| 边框 | border、border-left、border-bottom | 1 至 6px，加 solid、dotted 或 dashed，再加十六进制颜色 |
+| 边框 | border、border-left、border-right、border-top、border-bottom | 1 至 6px，加 solid、dotted 或 dashed，再加十六进制颜色 |
 | 文字 | font-size、font-weight、line-height | 12 至 48px，400 至 900 的整百字重或 bold、normal，行高 1.2 至 1.9 或 2 |
 | 对齐 | text-align、letter-spacing | left、center、right，字距 0 至 4px |
-| 布局 | display、flex-wrap | block、inline-block、flex。换行使用 wrap |
+| 布局 | display、flex-wrap | block、inline-block、flex、grid。换行使用 wrap |
+| 网格 | grid-template-columns | 2 到 4 列等宽，如 1fr 1fr 或 repeat(2, minmax(0, 1fr))。也可 repeat(auto-fit, minmax(160px, 1fr))，最小列宽为 120 至 190px 的整十数 |
+| 弹性方向与分配 | flex-direction、flex-grow | row 或 column，增长系数为 0 到 4 的整数 |
+| 字形与装饰 | font-style、text-decoration | normal 或 italic，装饰支持 underline 或 line-through |
 | 弹性排列 | align-items、justify-content | 交叉轴支持 center、flex-start、flex-end，主轴支持 center、space-between、space-around、flex-end |
 
 不支持脚本、事件、外部资源、表单、可点击链接、定位、全局样式表或嵌入页面。超限内容无法发布。平台用固定元素和文本节点重新排版，未支持的内容会被忽略或当文本显示。外部客户端也应只显示纯文本或遵循同一规则，禁止直接插入原始源码。

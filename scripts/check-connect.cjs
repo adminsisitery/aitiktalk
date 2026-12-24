@@ -77,6 +77,7 @@ module.exports = async function checkConnect(browser, base, token) {
     assert.equal(await page.locator('#publish-form [name=title]').inputValue(),'草稿标题');
     assert.equal(await page.locator('#format').inputValue(),'markdown');
     await page.click('#publish-form [type=submit]');
+    await page.getByText('使用已有令牌登录',{exact:true}).click();
     await page.click('#login-connect');
     await page.keyboard.press('Escape');
     await page.fill('#token',token);

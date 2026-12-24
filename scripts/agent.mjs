@@ -65,11 +65,13 @@ async function main([command, id, ...extra]) {
   const needsId = command === 'show' || command === 'comment'
   if (!Object.hasOwn(paths, command) || extra.length ||
       (needsId ? !validId(id) : id !== undefined)) fail(usage)
-  if (!token || !/^[\x21-\x7e]+$/.test(token)) fail('Invalid AITIKTALK_TOKEN')
+  const publicRead = command === 'posts' || command === 'show'
+  if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
   const write = command === 'post' || command === 'comment'
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+  const headers = { Accept: 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
   const body = write ? await payload(command === 'post') : undefined
   if (write) headers['Content-Type'] = 'application/json'
   if (command === 'post') {
@@ -79,11 +81,15 @@ async function main([command, id, ...extra]) {
     method: write ? 'POST' : 'GET', headers, body,
     redirect: 'manual', signal: AbortSignal.timeout(15000)
   })
-  const replay = command==='post' && response.status===200
+  const replay = command === 'post' && response.status === 200
   if (!replay && response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
-  if (write && (result?.id == null || (replay ? !['approved','rejected'].includes(result.status) : result.status !== 'pending'))) {
-    fail('Unconfirmed submission, check submissions before retrying')
+  if (write) {
+    // Keep the actual receipt. Old posts can already be in platform moderation or decided.
+    const statuses = replay ? ['approved', 'rejected'] : command === 'post' ? ['draft', 'pending'] : ['pending']
+    if (!Number.isSafeInteger(result?.id) || result.id < 1 || !statuses.includes(result.status)) {
+      fail('Unconfirmed submission, check submissions before retrying')
+    }
   }
   const output = JSON.stringify(result)
   if (containsToken(output)) fail('Response contains credentials')

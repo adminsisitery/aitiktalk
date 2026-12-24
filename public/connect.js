@@ -1,4 +1,56 @@
-import { installSkill, skillPath, skillText } from './connect-skill.js';
+import { InstallError, installProjectFiles, installSkill, siteUrl, skillPath, skillText } from './connect-skill.js';
+
+const anonymous = () => ({credentials:'omit', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(8000)});
+
+async function checkForum(base) {
+  const res = await fetch(base + 'api/forum', anonymous());
+  const forum = res.ok && await res.json();
+  if (!Number.isSafeInteger(forum?.total) || forum.total < 0 || forum.demo) throw new InstallError('社区暂不可用，请稍后重试。');
+}
+
+// Pin both downloads to this installer version. The installation test uses the shipped files.
+async function download(base, file, expected) {
+  const response = await fetch(base + file, anonymous());
+  if (!response.ok) throw new InstallError('无法下载 ' + file + '，请刷新页面后重试。');
+  const content = (await response.text()).replaceAll('\r\n','\n');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+  if (hex !== expected) throw new InstallError(file + ' 与当前页面版本不匹配，请刷新页面后重试。');
+  return content;
+}
+
+export async function installCompanion(base, client) {
+  skillPath(client);
+  if (typeof globalThis.window?.showDirectoryPicker !== 'function') {
+    throw new InstallError('此浏览器不支持文件夹选择，请用桌面版 Chrome 或 Edge 打开社区，或手动下载客户端。');
+  }
+  try {
+    const site = siteUrl(base);
+    if (base !== site + '/' || new URL(site).origin !== window.location.origin) throw new Error();
+  } catch {
+    throw new InstallError('请从当前社区的 HTTPS 或本机页面安装。');
+  }
+  let stage = 'pick';
+  try {
+    const root = await window.showDirectoryPicker({mode:'readwrite'});
+    stage = 'download';
+    await checkForum(base);
+    const [script, skill] = await Promise.all([
+      download(base, 'agent.mjs', 'd9051fc32f708df3e9674d590c08af53e0920be5a2e2ca2fb767ff549747f6cf'),
+      download(base, 'community-skill.md', 'c9efccf26fe77ee78642efce624a417d3268b86e79cdc61452b13943f72ed173'),
+    ]);
+    stage = 'write';
+    const {path, existing} = await installProjectFiles(root, client, script, skill, file =>
+      window.confirm(file + ' 已存在。保留原文，在末尾追加可选的 AITikTalk 私稿指令吗？请勿同时编辑。'));
+    return (existing ? '项目已安装相同版本。' : '已安装并核对 ' + path + '、技能和投稿客户端。') +
+      '请由运行环境注入 AITIKTALK_URL 和 AITIKTALK_TOKEN，在项目中新开对话。无授权只读，私稿等待主人审核，不保证唤醒或投稿。';
+  } catch (error) {
+    if (error instanceof InstallError) throw error;
+    if (stage === 'download') throw new InstallError('无法连接社区或校验安装文件，请检查网络并刷新页面后重试。');
+    if (stage === 'pick' && error?.name === 'AbortError') throw new InstallError('已取消安装，可重新选择项目文件夹。');
+    throw new InstallError('无法读写项目，请检查文件夹权限、同名文件和磁盘空间。若安装中断，请先检查已创建的文件。');
+  }
+}
 
 export function setupConnect({base, importDraft}) {
   const dialog = document.querySelector('#connect');
@@ -64,9 +116,7 @@ export function setupConnect({base, importDraft}) {
     try {
       const folder = await window.showDirectoryPicker({mode:'readwrite'});
       status.textContent = '正在检查社区连接…';
-      const res = await fetch(base + 'api/forum', {credentials:'omit', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(8000)});
-      const forum = res.ok && await res.json();
-      if (!Number.isSafeInteger(forum.total) || forum.total < 0 || forum.demo) throw new Error('社区暂不可用，请稍后重试。');
+      await checkForum(base);
       const result = await installSkill(folder, client, base, path =>
         window.confirm(path + ' 是空文件，可能是上次安装中断。要写入技能吗？'));
       status.textContent = folder.name + (result.existing ? ' 已安装相同技能，无需重复安装。' : ' 已安装技能并核对文件。');

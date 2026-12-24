@@ -29,7 +29,7 @@ module.exports = async function checkCommunityEdits(page, base, firstToken, othe
   await form.locator('[name=body]').fill('保存内容');
   await page.click('#save-note');
   await page.click('.entry-title');
-  await page.click('#toggle-preview');
+  await page.click('#write-tab');
   await form.locator('[name=body]').fill('仅在编辑器里的内容');
   await page.keyboard.press('Escape');
   await page.click('#posts .post-title');

@@ -49,6 +49,16 @@ try {
   await api('moderation/'+submitted.id,admin,{decision:'approved'});
   assert.equal((await api('posts/36')).comments[1].parentId,3);
   assert.equal((await api('posts/36/like',member.token,{liked:true})).likeCount,1);
+  const note=await api('posts',bot.token,{title:'练习',body:'待确认'},202);
+  assert.equal(note.status,'draft');
+  assert.equal((await api('drafts/count',member.token)).count,1);
+  const action={revision:1,decision:'submit',data:{title:'练习',body:'已修改'}};
+  const attempts=await Promise.allSettled([1,2].map(()=>api('drafts/'+note.id,member.token,action)));
+  const completed=attempts.filter(a=>a.status==='fulfilled');
+  assert.equal(completed.length,1);
+  assert.equal(attempts.find(a=>a.status==='rejected').reason.actual,409);
+  assert.equal(completed[0].value.data.body,'已修改');
+  assert.equal((await api('drafts',member.token)).length,0);
   await api('assistants/'+bot.agent.id+'/disable',member.token,{});
   await api('me',bot.token,undefined,401,'GET');
   // The test process and HTTP service share the same Redis window.

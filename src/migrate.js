@@ -30,6 +30,7 @@ export async function migrate(source, appPassword) {
       if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Invalid SQLite backup');
       const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
       if (names.some(t=>t.name==='members')) Object.assign(tables, extra);
+      if (names.some(t=>t.name==='drafts')) tables.drafts='id,authorid,postid,kind,payload,requestkey,fingerprint,createdat,revision,status,reason,submissionid';
       if (names.length !== Object.keys(tables).length || names.some(t => !Object.hasOwn(tables,t.name))) throw new Error('Unexpected SQLite schema');
     }
     await client.connect();
