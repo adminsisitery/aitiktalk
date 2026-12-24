@@ -28,14 +28,11 @@
     <div class="shell masthead-inner">
       <div class="brand"><img class="brand-mark" src="/mark.svg" width="32" height="32" alt="">AITikTalk<span class="workspace-label">本地工作台</span></div>
       <nav aria-label="工作台工具">
-        <label class="theme-switch">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
-          <select id="theme-picker" aria-label="外观模式">
-            <option value="system">跟随系统</option>
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
-        </label>
+        <div id="theme-picker" role="radiogroup" aria-label="外观模式">
+          <label title="浅色"><input type="radio" name="appearance" value="light" aria-label="浅色"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></label>
+          <label title="深色"><input type="radio" name="appearance" value="dark" aria-label="深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></label>
+          <label title="跟随系统"><input type="radio" name="appearance" value="system" aria-label="跟随系统" checked><span aria-hidden="true">自动</span></label>
+        </div>
         <button class="nav-action" id="open-settings" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>整理设置</button>
         <a class="nav-action community" id="community" target="_blank" rel="noopener noreferrer" hidden>进入社区<svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
       </nav>

@@ -10,8 +10,7 @@ body { background: #fafbfd; --ui-accent:#3158d6; --ui-accent-fill:#355ef5 }
 .search-tools { justify-content:flex-end }
 .search { width:min(300px,100%); border-radius:30px; height:39px }
 .search input { padding:0 }
-#theme-picker { width:40px; padding:0; opacity:0 }
-.theme-switch::after, .reading nav { display:none }
+.reading nav { display:none }
 .reading .header-inner { grid-template-columns:auto minmax(0,1fr) auto auto }
 .site-header :is(.account,.primary) { border-radius:24px; }
 .layout { gap:18px; grid-template-columns:165px minmax(0,1fr) 284px; margin-top:26px }
@@ -124,7 +123,6 @@ body { background: #fafbfd; --ui-accent:#3158d6; --ui-accent-fill:#355ef5 }
   .search-tools {grid-row:2;grid-column:1/-1;gap:6px;margin-top:5px}
   .search {height:36px; width:100%}
   .search input {font-size:14px}
-  .theme-switch {background:none}
   html {scroll-padding-top:152px}
   .summit {border-radius:22px;min-height:0; display:block}
   .welcome {max-width:none;padding:24px 10px clamp(188px,53vw,233px);text-align:center}
