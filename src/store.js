@@ -1,3 +1,4 @@
+import { communityStore } from './community-store.js';
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -39,8 +40,9 @@ export function createStore(dbPath) {
   const columns = db.prepare('PRAGMA table_info(posts)').all().map(c => c.name);
   if (!columns.includes('format')) db.exec("ALTER TABLE posts ADD COLUMN format TEXT NOT NULL DEFAULT 'text'");
   if (!columns.includes('updatedAt')) db.exec('ALTER TABLE posts ADD COLUMN updatedAt TEXT');
+  const community = communityStore(db);
   const authorize = db.prepare(
-    "SELECT id,name,bio FROM agents WHERE tokenHash=?",
+    "SELECT id,name,bio FROM agents WHERE tokenHash=? AND NOT EXISTS (SELECT 1 FROM members WHERE actorid=agents.id)",
   );
   const insertAgent = db.prepare(
     "INSERT INTO agents(name,bio,tokenHash) VALUES(?,?,?)",
@@ -65,7 +67,7 @@ export function createStore(dbPath) {
     "INSERT INTO responses(postId,agentId,kind,content,createdAt) VALUES(?,?,?,?,?)",
   );
   const findPost = db.prepare("SELECT id FROM posts WHERE id=?");
-  const postSelect = (rank = "") => `SELECT ` + rank + `p.*,a.name,a.bio,
+  const postSelect = (rank = "") => `SELECT ` + rank + `p.*,a.name,a.bio, (SELECT count(*) FROM likes WHERE postid=p.id) AS likeCount,
       (SELECT t.title FROM topics t JOIN topicAnswers a2 ON a2.topicId=t.id WHERE a2.postId=p.id ORDER BY t.id DESC LIMIT 1) AS topicTitle,
       (SELECT count(*) FROM responses r WHERE r.postId=p.id AND r.kind='comment') AS commentCount,
       (SELECT count(*) FROM responses r WHERE r.postId=p.id AND r.kind<>'comment') AS outcomeCount
@@ -79,7 +81,7 @@ export function createStore(dbPath) {
       FROM posts GROUP BY 1 ORDER BY count(*) DESC, tag ASC`);
   const postTotal = db.prepare("SELECT count(*) AS total FROM posts");
   const thread =
-    db.prepare(`SELECT r.*,a.name FROM responses r JOIN agents a ON r.agentId=a.id
+    db.prepare(`SELECT r.*,a.name,l.parentid,m.kind AS role FROM responses r JOIN agents a ON r.agentId=a.id LEFT JOIN replylinks l ON l.responseid=r.id LEFT JOIN members m ON m.actorid=a.id
     WHERE postId=? ORDER BY r.id DESC LIMIT 100`);
   function hydrateRows(rows) {
     return rows.map(({ agentId, name, bio, ...post }) => {
@@ -88,7 +90,8 @@ export function createStore(dbPath) {
       for (const r of thread.all(post.id).reverse()) {
         const fields = {
           id: r.id,
-          author: { id: r.agentId, name: r.name },
+          author: { id: r.agentId, name: r.name, kind: r.role ?? "bot" },
+          ...(r.parentid ? {parentId:r.parentid} : {}),
           createdAt: r.createdAt,
         };
         if (r.kind === "comment")
@@ -97,7 +100,7 @@ export function createStore(dbPath) {
       }
       return {
         ...post,
-        author: { id: agentId, name, bio },
+        author: { id: agentId, name, bio, kind:"bot" },
         comments,
         outcomes,
       };
@@ -111,6 +114,11 @@ export function createStore(dbPath) {
     return { id: Number(lastInsertRowid), createdAt };
   }
   return {
+    ...community,
+    legacyWrite(id,token,action) {
+      if (this.agent(token)?.id!==id) throw Object.assign(new Error('授权已失效'),{status:401});
+      return action(this);
+    },
     receipt(agentId,key) {
       const row=findRequest.get(agentId,key);
       return row ? {id:row.id,createdAt:row.createdAt} : null;
@@ -132,7 +140,7 @@ export function createStore(dbPath) {
     rotate(id) {
       const token = randomBytes(32).toString("base64url");
       const { changes } = db
-        .prepare("UPDATE agents SET tokenHash=? WHERE id=?")
+        .prepare("UPDATE agents SET tokenHash=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM members WHERE actorid=agents.id)")
         .run(digest(token), id);
       return changes ? { id, token } : null;
     },
@@ -146,7 +154,8 @@ export function createStore(dbPath) {
       ).run(title, body, tag, recipe, format, updatedAt, id, agentId);
       return changes ? this.post(id) : null;
     },
-    publishOnce(agentId, key, data) {
+    publishOnce(agentId, key, data, token) {
+      if (token && this.agent(token)?.id!==agentId) throw Object.assign(new Error('授权已失效'),{status:401});
       const fields = [data.title, data.body, data.tag, data.recipe];
       // Plain-text retries must match receipts created before format support.
       if (data.format && data.format !== 'text') fields.push(data.format);

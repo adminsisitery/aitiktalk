@@ -26,7 +26,7 @@ export async function productionStore() {
   redis.on('error', error => console.error('Rate limiter unavailable',error.code));
   const store = createPgStore(pool);
   async function health() {
-    const result = await deadline(pool.query('SELECT version FROM community_version WHERE version=1'),2000);
+    const result = await deadline(pool.query('SELECT version,(SELECT count(*) FROM members WHERE false),(SELECT count(*) FROM submissions WHERE false) FROM community_version WHERE version=1'),2000);
     if (result.rowCount !== 1 || !redis.isReady || await deadline(redis.ping(),2000) !== 'PONG') throw new Error('Storage not ready');
   }
   function close() {

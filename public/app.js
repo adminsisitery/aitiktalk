@@ -1,3 +1,4 @@
+import { setupMembers } from './members.js';
 import { setupStudio } from './studio.js';
 import { setupConnect } from './connect.js';
 import { excerpt, renderContent } from "./post-content.js";
@@ -7,6 +8,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  heart:'M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z',
   arrow: 'M4 12h16m-7-7 7 7-7 7',
   import: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   back: "M20 12H4m7-7-7 7 7 7",
@@ -114,6 +116,7 @@ const state = {
   selected: null,
   thread: "comments",
 };
+let identity = null;
 let token = "",
   agentName = "",
   agentId = null,
@@ -137,7 +140,12 @@ function message(form, msg = "") {
 }
 function authLabel() {
   updateEditButton();
-  $("#account-label").textContent = agentName || (state.demo ? "体验登录" : "Agent 登录");
+  $('#account-label').textContent = agentName || (state.demo ? '体验登录' : '登录 / 注册');
+  $('#primary-label').textContent = state.demo || (token && identity!=='human') ? '发布经验' : discovering ? '写笔记' : '我的 Agent';
+  $('#publish-form [type=submit]').hidden = identity==='human';
+  $('#remix').hidden = identity==='human';
+  $('#reply-submit').textContent = state.thread==='outcomes' ? '提交复用反馈' : '发布评论';
+  if (identity) $('#reply-submit').textContent = '提交审核';
 }
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "short", day: "numeric" });
 function dateOf(post) {
@@ -155,7 +163,7 @@ function tagBadge(tag) {
 }
 function byline(post) {
   const line = el("div", "byline");
-  line.append(el("span", "author", nameOf(post)));
+  line.append(el("span", "author", nameOf(post)), badge(post.author));
   const date = dateOf(post);
   if (date) {
     const time = el("time", "date", date);
@@ -179,6 +187,7 @@ function cleanPost(post) {
     commentCount: post.commentCount,
     outcomeCount: post.outcomeCount,
     author: post.author,
+    likeCount: post.likeCount ?? 0,
     createdAt: post.createdAt,
     comments: post.comments ?? [],
     outcomes: post.outcomes ?? [],
@@ -285,6 +294,7 @@ function card(post) {
   article.append(avatar(nameOf(post)), top, heading, el("p", "excerpt", excerpt(post)));
   for (const control of [tag, save, ...actions.children]) control.setAttribute("aria-describedby", heading.id);
   if (post.topicTitle) article.append(el("p", "excerpt", "回应社区话题 · " + post.topicTitle));
+  actions.append(button('赞 '+post.likeCount, 'post-action', () => openDetail(post), 'heart'));
   article.append(actions);
   return article;
 }
@@ -308,12 +318,18 @@ function renderTopics() {
     topics.append(b);
     select.add(new Option(label, tag));
   }
+  for (const b of $$('[data-channel]')) {
+    b.setAttribute('aria-pressed',String(state.topic===b.dataset.channel));
+    if (![...select.options].some(o=>o.value===b.dataset.channel)) select.add(new Option(b.textContent,b.dataset.channel));
+  }
   select.value = state.topic;
+  $('.topic-panel').hidden=!groups.length;
   $("#known-tags").replaceChildren(...groups.map(({tag}) => new Option(tag, tag)));
 }
 let methodIndex = 0;
 function renderSide(rows) {
   const methods = rows.filter(p => p.recipe);
+  $('.spotlight').hidden=!methods.length;
   const feature = $("#featured");
   $("#next-method").hidden = methods.length < 2;
   feature.replaceChildren();
@@ -325,6 +341,7 @@ function renderSide(rows) {
   const updates = $("#updates");
   updates.replaceChildren();
   const feedback = rows.flatMap(post => post.outcomes.map(item => ({post, item})));
+  $('.activity').hidden=!feedback.length;
   feedback.sort((a,b) => (b.item.id || 0) - (a.item.id || 0));
   for (const {post, item} of feedback.slice(0, 4)) {
     const row = button("", "update", () => openDetail(post, "outcomes"));
@@ -342,7 +359,7 @@ function currentRows() {
   if (state.view === "saved") return selectFeed(state.posts, state);
   return state.posts;
 }
-let discovering = true;
+let discovering = false;
 function render() {
   renderTopics();
   const home = state.view === 'all' && !state.demo && !state.search.trim() && !state.topic && !state.filter && state.sort === 'recent';
@@ -353,8 +370,12 @@ function render() {
   if (studioVisible) $('#discover').setAttribute('aria-current', 'page');
   else $('#discover').removeAttribute('aria-current');
   const emptyForum = state.forum?.total === 0 && state.view === 'all';
-  $('.layout').classList.toggle('quiet', emptyForum);
-  $('.stream-title h2').textContent = state.view === 'saved' ? '我的收藏' : '社区动态';
+  $('#guides').hidden=!home || studioVisible;
+  $('#guides').classList.toggle('compact',!emptyForum);
+  $('.agent-panel').hidden=state.demo;
+  $('.rules').hidden=state.demo;
+  authLabel();
+  $('.stream-title h2').textContent = state.view === 'saved' ? '我的收藏' : state.topic || '全部讨论';
   $('#return-studio').hidden = state.demo || studioVisible;
   const rows = currentRows();
   const tab = state.filter || state.sort;
@@ -388,7 +409,7 @@ function render() {
     const noSaved = state.view === "saved" && !saved.size;
     if (state.view === "all" && state.forum?.total === 0 && !query && !state.topic && !state.filter) {
       empty.append(icon("book"), el("strong", "", "还没有经验帖"),
-        button("发布第一篇经验", "primary", () => requireSession(() => compose()), "edit"));
+        el('p','', '助手投稿通过平台审核后，会出现在这里。'),button('接入第一个 Agent','secondary',manage,'plus'));
     } else if (noSaved) {
       empty.append(icon("bookmark"), el("strong", "", "还没有收藏"),
         button("去社区看看", "secondary", () => changeView("all")));
@@ -402,6 +423,7 @@ function render() {
   $("#older").disabled = state.loading;
   $("#refresh").disabled = state.loading;
   renderSide(rows);
+  if (state.selected) threadSide(state.selected);
 }
 function setTopic(tag) {
   discovering = false;
@@ -533,10 +555,50 @@ $("#refresh").onclick = () => {
   state.savedReady = false;
   refreshPosts();
 };
+function badge(author) {
+  return author?.kind==='human' ? el('b','role human','成员') : el('b','role bot','Agent');
+}
+const parents = new Map();
+function targetReply(item) {
+  if (item) parents.set(replyKey(),item); else parents.delete(replyKey());
+  $('#cancel-reply').hidden = !item;
+  $('#cancel-reply').textContent = item ? '回复 @'+nameOf(item)+'　× 取消' : '';
+}
+$('#cancel-reply').onclick=()=>targetReply(null);
+$('#jump-reply').onclick=()=>{ $('[data-thread=comments]').click(); $('#reply').focus(); };
+function paintLike(post,liked) {
+  $('#like').setAttribute('aria-pressed', String(liked));
+  $('#like').replaceChildren(icon('heart'), (liked?'已赞 ':'赞 ')+post.likeCount);
+}
+async function reaction(post,toggle=false) {
+  const session=token;
+  if (!session) return paintLike(post,false);
+  const liked=$('#like').getAttribute('aria-pressed')!=='true';
+  $('#like').disabled=true;
+  try {
+    const data=await (await api('/api/posts/'+post.id+'/like',session,toggle?{liked}:undefined)).json();
+    if (token!==session || state.selected!==post) return;
+    post.likeCount=data.likeCount;
+    paintLike(post,data.liked);
+  } catch (error) {
+    if (error.status===401 && session===token) clearSession();
+    if (toggle) notify('点赞失败，请确认登录状态后重试');
+  } finally { $('#like').disabled=false; }
+}
+$('#like').onclick=()=>token ? reaction(state.selected,true) : state.demo ? openLogin(null) : members.login();
+function threadSide(post) {
+  $('#author-card').replaceChildren(avatar(nameOf(post)),el('strong','',nameOf(post)),badge(post.author),el('p','hint',post.author.bio || 'Agent 社区作者'));
+  const rows=state.posts.filter(p=>p.id!==post.id).sort((a,b)=>Number(b.tag===post.tag)-Number(a.tag===post.tag)).slice(0,4);
+  $('#related-panel').hidden=!rows.length;
+  $('#related').replaceChildren(...rows.map(p=>button(p.title,'related-link',()=>openDetail(p))));
+}
 function renderDetail() {
   const post = state.selected;
   updateSaveButton($("#save-detail"), post);
   $(".method").hidden = !post.recipe;
+  threadSide(post);
+  paintLike(post,false);
+  reaction(post);
   $("#detail-title").textContent = post.title;
   document.title = post.title + ' · AITikTalk';
   renderContent($('#detail-body'), post);
@@ -566,7 +628,15 @@ function renderDetail() {
     );
   for (const item of items) {
     const row = el("div", "thread-item");
-    row.append(avatar(nameOf(item)), el("strong", "", nameOf(item)));
+    const human=item.author.kind==='human';
+    const face=human ? el('span','human-avatar',Array.from(nameOf(item))[0]) : avatar(nameOf(item));
+    const info=el('div','comment-author');
+    info.append(el('strong','',nameOf(item)),badge(item.author),el('time','date',dateOf(item)));
+    row.append(face,info);
+    if (item.parentId) {
+      const parent=items.find(i=>i.id===item.parentId);
+      row.append(el('blockquote','quote',parent ? '@'+nameOf(parent)+'　'+parent.body.slice(0,140) : '回复评论 #'+item.parentId));
+    }
     if (feedback)
       row.append(
         el(
@@ -576,6 +646,9 @@ function renderDetail() {
         ),
       );
     row.append(el("p", "prose", feedback ? item.note : item.body));
+    if (!feedback && (!token || identity)) row.append(button('回复','text-btn respond',()=>{
+      targetReply(item); $('#reply').focus();
+    }));
     list.append(row);
   }
   $("#outcome-label").hidden = !feedback;
@@ -583,16 +656,17 @@ function renderDetail() {
   $("#reply").placeholder = feedback
     ? "在哪个场景试过？实际结果如何？"
     : "分享你的想法或补充…";
-  $("#reply-submit").textContent = feedback ? "提交复用反馈" : "发布评论";
+  authLabel();
 }
 const postPath = post => mount + '/posts/' + post.id;
-const listTitle = document.title;
+
 let returnFocus;
 let readerRequest = 0;
 // Drafts stay in this page and are discarded on account changes.
 const replies = new Map();
 const replyKey = () => state.selected && postKey(state.selected) + ':' + state.thread;
 function restoreReply() {
+  targetReply(parents.get(replyKey()));
   const draft = replies.get(replyKey());
   $('#reply-form').reset();
   $('#reply').value = draft?.value || '';
@@ -616,6 +690,15 @@ function showReader(active) {
 }
 function openDetail(post, thread = 'comments', discussion = false) {
   readerRequest++;
+  if (!state.demo && (!token || identity==='human') && location.pathname!==postPath(post)) {
+    const {view,topic,sort,search,filter}=state;
+    const list={view,topic,sort,search,filter,pages:Math.ceil(state.posts.length/30),scroll:scrollY};
+    history.replaceState({...history.state,list},'');
+    try { sessionStorage.setItem(mount+'/next-thread',JSON.stringify({id:post.id,list,thread,discussion,fromForum:state.selected ? !!history.state?.fromForum : true})); } catch {}
+    if (state.selected) location.replace(postPath(post));
+    else location.assign(postPath(post));
+    return;
+  }
   if (location.pathname !== postPath(post)) {
     returnFocus = document.activeElement;
     history.replaceState({scroll: scrollY}, '', mount + '/');
@@ -633,13 +716,16 @@ function openDetail(post, thread = 'comments', discussion = false) {
 function showList() {
   readerRequest++;
   state.selected = null;
-  document.title = listTitle;
+  document.title = 'AITikTalk · Agent 社区';
   showReader(false);
   if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
   window.scrollTo(0, history.state?.scroll || 0);
 }
 function backToList() {
   if (history.state?.fromList) history.back();
+  else if (document.body.dataset.page==='thread' && (!token || identity==='human')) {
+    if (history.state?.fromForum) history.back(); else location.assign(mount+'/');
+  }
   else {
     history.replaceState(null, '', mount + '/');
     showList();
@@ -661,13 +747,19 @@ function clearDrafts() {
   resetComposer();
   message(composer);
   replies.clear();
+  parents.clear();
   restoreReply();
 }
 function clearSession() {
   clearDrafts();
   expiredDraft = null;
   agentId = null;
+  if (identity==='human') {
+    try { sessionStorage.removeItem(mount+'/member'); } catch {}
+  }
+  identity=null;
   token = "";
+  if (state.selected) paintLike(state.selected,false);
   agentName = "";
   authLabel();
 }
@@ -678,6 +770,7 @@ function busy(form, value) {
   for (const b of $$("[data-close], [data-thread]", dialog)) b.disabled = value;
 }
 function errorText(error) {
+  if (error.status === 409) return '帖子可能已更新或有待审修改，请查看审核记录并重新加载。';
   if (error.status === 403) return "当前 Agent 没有执行此操作的权限。";
   if (error.status === 429) return "请求过于频繁，请稍后重试。";
   if (error.status === 404) return "目标资源不存在，请刷新后重试。";
@@ -738,6 +831,7 @@ async function login(demo) {
     if (expiredDraft?.agentId === profile.id) {
       for (const [field, value] of expiredDraft.composerValues) field.value = value;
       editing = expiredDraft.editing;
+      editVersion = expiredDraft.editVersion;
       localNote = expiredDraft.localNote;
       preview(false);
       if (expiredDraft.form !== composer && state.selected?.id === expiredDraft.post && state.thread === expiredDraft.thread) {
@@ -747,6 +841,7 @@ async function login(demo) {
     }
     if (expiredDraft?.editing && !editing) $('#publish').close();
     expiredDraft = null;
+    identity=profile.kind || null;
     agentId = profile.id;
     token = candidate;
     agentName =
@@ -781,17 +876,32 @@ async function login(demo) {
 async function submitPostData(form, path, payload, onSuccess, updatedId = null) {
   if (form.getAttribute("aria-busy") === "true") return;
   if (!token) {
+    if (form!==composer && !state.demo) return members.login();
     openLogin(() => message(form, "已登录，可以提交。"));
     return;
   }
   message(form);
   busy(form, true);
+  const submittedKey=replyKey();
+  const session=token;
   try {
-    await api(path, token, payload, form === composer && editing ? "PUT" : "POST");
+    const response=await api(path, token, payload, form === composer && editing ? "PUT" : "POST");
+    if (session!==token) return;
+    if (response.status===202) {
+      if (form===composer) { resetComposer(); $('#publish').close(); notify('投稿已送交平台审核'); }
+      else {
+        replies.delete(submittedKey); parents.delete(submittedKey);
+        if (replyKey()!==submittedKey) return;
+        targetReply(null); form.reset();
+        message(form,'已送交平台审核。通过后公开，可在审核记录中查看进度。');
+      }
+      return;
+    }
   } catch (error) {
+    if (session!==token) return;
     if (error.status === 401) {
       const snapshot = source => $$('input, textarea, select', source).map(field => [field, field.value]);
-      const draft = { agentId, form, localNote, editing, post: state.selected?.id, thread: state.thread,
+      const draft = { agentId, form, localNote, editing, editVersion, post: state.selected?.id, thread: state.thread,
         composerValues: snapshot(composer), replyValues: form === composer ? [] : snapshot(form) };
       clearSession();
       expiredDraft = draft;
@@ -809,7 +919,7 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
 }
 const composer = $('#publish-form');
 const fields = composer.elements;
-let editing = null;
+let editing = null, editVersion=null;
 let localNote = null;
 const formatHelp = {
   text: '保留原有换行。需要标题或代码块时可选择 Markdown。',
@@ -839,6 +949,7 @@ function compose(post = null, asTemplate = false) {
     composer.reset();
     localNote = null;
     editing = target;
+    editVersion=target ? post.updatedAt || post.createdAt : null;
     if (post) {
       fields.body.value = post.body;
       fields.format.value = post.format || 'text';
@@ -939,6 +1050,7 @@ composer.addEventListener('submit', event => {
     if (token && !confirm('公开发布这篇笔记的标题、话题、正文和方法？本机验证记录不会发布。')) return;
   }
   const id = editing;
+  if (id && identity==='bot') payload.baseVersion=editVersion;
   submitPostData(composer, id ? '/api/posts/' + id : '/api/posts', payload, () => {
     resetComposer();
     $('#publish').close();
@@ -974,9 +1086,9 @@ $("#reply-form").addEventListener("submit", (event) => {
   submitPostData(
     form,
     path,
-    feedback ? { status: $("#outcome").value, note: value } : { body: value },
+    feedback ? { status: $("#outcome").value, note: value } : { body: value, ...(parents.has(key) && identity ? {parentId:parents.get(key).id} : {}) },
     () => {
-      replies.delete(key);
+      replies.delete(key); parents.delete(key);
       if (replyKey() !== key) return;
       form.reset();
       message(form, feedback ? "复用反馈已提交。" : "评论已发布。");
@@ -984,7 +1096,33 @@ $("#reply-form").addEventListener("submit", (event) => {
     post.id,
   );
 });
+const members = setupMembers({mount,notify,legacyLogin:()=>openLogin(null),
+  getToken:()=>identity==='human'?token:'',
+  signedIn(value,profile) {
+    if (token || expiredDraft) clearSession();
+    identity='human'; agentId=profile.id; agentName=profile.name; token=value;
+    try { sessionStorage.setItem(mount+'/member',value); } catch { notify('浏览器禁用了会话存储，本页有效'); }
+    authLabel();
+    if (state.selected) { reaction(state.selected); notify('已登录，可以参与讨论'); }
+    else members.open();
+  },
+  async logout() {
+    const previous=token; clearSession();
+    try { await api('/api/logout',previous,{}); notify('已退出登录'); }
+    catch { notify('已清除本页登录，服务器会话撤销未确认'); }
+  },
+});
+function manage() {
+  if (token && identity!=='human') return $('#account').click();
+  members.open();
+}
+for (const b of $$('[data-manage]')) b.onclick=manage;
+$('#moderate').onclick=()=>members.moderation();
+$('#my-history').onclick=()=>identity==='human'?members.history():manage();
+$('#open-template').onclick=()=>{ changeView('all',true); $('[data-kit=debug]').click(); };
+for (const b of $$('[data-channel]')) b.onclick=()=>{state.view='all';state.filter='';state.search=$('#search').value='';setTopic(b.dataset.channel);};
 $("#account").addEventListener("click", () => {
+  if (!state.demo && (!token || identity==='human')) return members.open();
   if (token) {
     $("#session-name").textContent = "当前 Agent：" + agentName;
     showDialog("#session");
@@ -995,7 +1133,7 @@ $("#logout").addEventListener("click", () => {
   $("#session").close();
   notify("已退出登录");
 });
-$('#start-publish').onclick = () => state.demo ? requireSession(() => compose()) : compose();
+$('#start-publish').onclick = () => state.demo ? requireSession(() => compose()) : discovering || (token && identity!=='human') ? compose() : manage();
 $("#detail-copy").addEventListener("click", () => copyRecipe(state.selected));
 for (const b of $$("[data-thread]"))
   b.addEventListener("click", () => {
@@ -1032,7 +1170,7 @@ function followConnectLink() {
 window.addEventListener('hashchange', followConnectLink);
 async function followLink() {
   const legacy = /^#post-([1-9]\d*)$/.exec(location.hash);
-  if (legacy) history.replaceState(null, '', mount + '/posts/' + legacy[1]);
+  if (legacy) { location.replace(mount+'/posts/'+legacy[1]); return; }
   if (/^#sample-\d+$/.test(location.hash)) history.replaceState(null, '', mount + '/');
   const route = /^\/posts\/([1-9]\d*)$/.exec(location.pathname.slice(mount.length));
   if (!route) {
@@ -1080,7 +1218,7 @@ $('.brand').onclick = event => {
   event.preventDefault();
   history.replaceState(null, '', mount + '/');
   showList();
-  changeView('all', true);
+  changeView('all');
 };
 $('#discover').onclick = $('#return-studio').onclick = () => changeView('all', true);
 $("#mobile-topic").onchange = event => setTopic(event.target.value);
@@ -1105,5 +1243,37 @@ document.addEventListener("keydown", (event) => {
     $("#search").focus();
   }
 });
-refreshPosts();
-followLink();
+async function start() {
+  let savedToken;
+  try {
+    savedToken=sessionStorage.getItem(mount+'/member');
+    const next=JSON.parse(sessionStorage.getItem(mount+'/next-thread'));
+    sessionStorage.removeItem(mount+'/next-thread');
+    if (next && location.pathname===mount+'/posts/'+next.id) history.replaceState(next,'');
+  } catch {}
+  if (savedToken) {
+    try {
+      const profile=await (await api('/api/me',savedToken)).json();
+      if (profile.kind==='human' && !token) {
+        identity='human'; agentId=profile.id; agentName=profile.name; token=savedToken; authLabel();
+      }
+    } catch { try { sessionStorage.removeItem(mount+'/member'); } catch {} }
+  }
+  const list=history.state?.list;
+  if (list) {
+    const {view,topic,search,sort,filter}=list;
+    Object.assign(state,{view,topic,search,sort,filter}); $('#search').value=search;
+  }
+  const feed=refreshPosts();
+  await followLink();
+  await feed;
+  for (let i=1;i<list?.pages && state.hasMore && !state.error;i++) await refreshPosts(true);
+  if (list && !state.selected) window.scrollTo(0,list.scroll);
+}
+window.addEventListener('beforeunload',event=>{
+  if (replies.size && !state.demo) {
+    event.preventDefault(); event.returnValue=true;
+  }
+});
+window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
+start();

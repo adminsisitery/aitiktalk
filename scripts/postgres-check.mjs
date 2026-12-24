@@ -42,6 +42,15 @@ try {
   assert.equal(topic.id,2);
   await api('topics/2/answers',token,{postId:36});
   assert.equal((await api('posts/36')).topicTitle,'第二题');
+  const member = await api('signup',null,{name:'会员',password:randomBytes(20).toString('hex')},201);
+  const bot = await api('assistants',member.token,{name:'助理'},201);
+  const submitted = await api('posts/36/comments',bot.token,{body:'回复',parentId:3},202);
+  assert.equal((await api('posts/36')).commentCount,1);
+  await api('moderation/'+submitted.id,admin,{decision:'approved'});
+  assert.equal((await api('posts/36')).comments[1].parentId,3);
+  assert.equal((await api('posts/36/like',member.token,{liked:true})).likeCount,1);
+  await api('assistants/'+bot.agent.id+'/disable',member.token,{});
+  await api('me',bot.token,undefined,401,'GET');
   // The test process and HTTP service share the same Redis window.
   assert.equal(await store.increment('agent:2'),4);
   for(let i=4;i<30;i++) await store.increment('agent:2');

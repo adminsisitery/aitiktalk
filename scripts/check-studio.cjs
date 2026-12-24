@@ -12,6 +12,7 @@ module.exports = async function checkStudio(browser, base, token) {
   const body = '#publish-form [name=body]';
   try {
     await page.goto(base + '/');
+    await page.click('#discover');
     await page.click('[data-kit=debug]');
     await page.fill('#goal','隔离排错');
     await page.click('#copy-kit');
@@ -22,6 +23,7 @@ module.exports = async function checkStudio(browser, base, token) {
     await page.click('#save-note');
     await page.locator('.entry-title').waitFor();
     await page.reload();
+    await page.click('#discover');
     await page.click('#open-book');
     await page.fill('#find-note','本地筛选无结果');
     assert.equal(await page.locator('.entry').count(),0);
@@ -88,6 +90,7 @@ module.exports = async function checkStudio(browser, base, token) {
     assert.equal(await page.textContent('.entry-title'),'我的笔记');
     await page.addInitScript(() => Object.defineProperty(window,'localStorage',{get(){throw new Error('blocked');}}));
     await page.reload();
+    await page.click('#discover');
     await page.click('.launch [data-new]');
     await page.fill(title,'保留草稿');
     await page.fill(body,'权限不足');

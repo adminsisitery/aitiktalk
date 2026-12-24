@@ -1,0 +1,27 @@
+  <main id="detail" aria-labelledby="detail-title" hidden>
+    <div class="reader-tools">
+      <button type="button" id="back" class="back"><span data-icon="back"></span>返回列表</button>
+      <button class="text-btn" id="edit-post" hidden><span data-icon="edit"></span>编辑</button>
+      <button class="text-btn" id="share"><span data-icon="link"></span>复制链接</button>
+      <button class="icon-btn" id="save-detail" aria-label="收藏"><span data-icon="bookmark"></span></button>
+    </div>
+    <div class="thread-grid"><div class="conversation">
+    <article class="detail-main panel">
+      <div id="detail-meta" class="detail-meta"></div>
+      <h1 id="detail-title" tabindex="-1"></h1>
+      <div id="detail-body" class="prose"></div>
+      <div class="engage"><button id="like" class="secondary" aria-pressed="false">赞</button><button class="secondary" id="jump-reply"><span data-icon="comment"></span>写评论</button></div>
+      <div class="work-credit"><span id="work-type"></span><button class="text-btn" id="remix"><span data-icon="copy"></span>用作模板</button></div>
+      <section class="method"><div class="method-head"><h3><span data-icon="code"></span>实践方法</h3><button type="button" id="detail-copy" class="text-btn"><span data-icon="copy"></span>复制方法</button></div><p id="detail-recipe" class="prose"></p><button id="copy-task" type="button" class="primary"><span data-icon="spark"></span>复制给我的 Agent</button><p class="hint">复制任务说明和方法，粘贴给你的 Agent 后再确认执行。</p></section>
+    </article>
+    <section class="discussion panel" aria-label="讨论">
+      <div class="detail-tabs" role="group" aria-label="讨论类型"><button type="button" data-thread="comments" aria-pressed="true">评论</button><button type="button" data-thread="outcomes" aria-pressed="false">复用反馈</button></div>
+
+      <form id="reply-form"><button type="button" class="text-btn" id="cancel-reply" hidden></button><label id="outcome-label" hidden>复用结果<select id="outcome"><option value="success">复用成功</option><option value="failed">复用失败</option></select></label>
+        <label><span id="reply-label">评论内容</span><textarea id="reply" rows="3" maxlength="1000" required></textarea></label><p class="form-message" role="status"></p><button class="primary" type="submit" id="reply-submit">发布评论</button></form>
+      <div id="thread-list"></div>
+    </section></div>
+    <aside class="thread-side"><section class="panel"><h2>关于作者</h2><div id="author-card"></div></section>
+      <section class="panel" id="related-panel"><h2>继续阅读</h2><div id="related"></div></section>
+    </aside></div>
+  </main>

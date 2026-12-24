@@ -2,14 +2,22 @@ import { validHtml } from "../public/post-content.js";
 import http from "node:http";
 import { createAssetReader } from "./ui-assets.js";
 import { pathToFileURL } from "node:url";
-import { timingSafeEqual } from "node:crypto";
+import { promisify } from 'node:util';
+import { scrypt, randomBytes, timingSafeEqual } from "node:crypto";
 import { createStore, digest } from "./store.js";
 
+const derive = promisify(scrypt);
 const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
   '/summit.svg': ['summit.svg', 'image/svg+xml'],
   '/kits.svg': ['kits.svg', 'image/svg+xml'],
+  '/community-skill.md': ['community-skill.md','application/octet-stream'],
+  '/agent.mjs': ['../scripts/agent.mjs','application/octet-stream'],
+  '/thread.html': ['thread.html', 'text/html'],
+  '/members.js': ['members.js','text/javascript'],
+  '/members.css': ['members.css','text/css'],
+  '/forum.css': ['forum.css','text/css'],
   '/studio.css': ['studio.css', 'text/css'],
   '/studio.js': ['studio.js', 'text/javascript'],
   '/notebook.js': ['notebook.js', 'text/javascript'],
@@ -66,6 +74,12 @@ function field(data, key, max, optional = false) {
   )
     throw new HttpError(400, "请检查字段 " + key);
   return value.trim();
+}
+function memberName(data) {
+  const name = field(data,'name',40).normalize('NFKC').trim();
+  if (!/^[\p{L}\p{N}_ .-]{1,40}$/u.test(name) || /管理员|官方|审核员|admin|moderator|aitiktalk/i.test(name.replaceAll(' ','')))
+    throw new HttpError(400,'请使用普通名称，支持文字、数字、空格、点、短横线和下划线');
+  return name;
 }
 function feedQuery(params) {
   const rawQ = params.get("q") ?? "";
@@ -162,7 +176,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         if (demo && (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== "127.0.0.1:" + req.socket.localPort))
           throw new HttpError(403, "演示仅限本机访问");
         const reader = /^\/posts\/[1-9]\d*$/.test(route);
-        if (await serveAsset(req, res, reader ? '/' : route, mount)) return;
+        if (await serveAsset(req, res, reader ? '/thread.html' : route, mount)) return;
         if (req.method === "GET" && route === "/healthz") {
           try { await db.health?.(); } catch { return json(res, 503, { status: "unavailable" }); }
           return json(res, 200, { status: "ok" });
@@ -187,6 +201,34 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const bearer = /^Bearer ([^\s]+)$/i.exec(
           req.headers.authorization ?? "",
         )?.[1];
+        const method = req.method;
+        const review = /^\/api\/moderation\/([1-9]\d*)$/.exec(route);
+        if ((method==='GET' && route==='/api/moderation') || (method==='POST' && review)) {
+          if (!bearer || !timingSafeEqual(adminDigest,Buffer.from(digest(bearer)))) {
+            await limit('denied:'+req.socket.remoteAddress,30);
+            throw new HttpError(401,'需要独立的管理员凭据');
+          }
+          await limit('moderation',90);
+          if (!review) return json(res,200,await db.history());
+          const data = await readBody(req);
+          if (!['approved','rejected'].includes(data.decision)) throw new HttpError(400,'请选择审核结果');
+          return json(res,200,await db.decide(Number(review[1]),data.decision,field(data,'reason',500,data.decision==='approved')));
+        }
+        if (method==='POST' && ['/api/signup','/api/login'].includes(route)) {
+          const signup = route==='/api/signup';
+          await limit('auth:'+req.socket.remoteAddress,40);
+          const body = await readBody(req);
+          const name = memberName(body);
+          await limit('login:'+digest(name),10);
+          field(body,'password',128);
+          if (body.password.length<12) throw new HttpError(400,'密码至少需要 12 个字符');
+          const row = signup ? null : await db.password(name);
+          const [salt,expected] = row?.passwordhash.split('.') ?? [randomBytes(16).toString('hex')];
+          const value = await derive(body.password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+          if (signup) return json(res,201,await db.createMember(name,'',salt+'.'+value.toString('hex')));
+          if (!expected || !timingSafeEqual(value,Buffer.from(expected,'hex'))) throw new HttpError(401,'用户名或密码错误');
+          return json(res,200,await db.signIn(row.id,name));
+        }
         const rotate = /^\/api\/agents\/([1-9]\d*)\/rotate-token$/.exec(route);
         if (
           req.method === "POST" &&
@@ -237,15 +279,33 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const edit = req.method === 'PUT' && postDetail;
         const me = req.method === "GET" && route === "/api/me";
         const receipt = req.method === "GET" && /^\/api\/post-receipts\/([^/]+)$/.exec(route);
+        const account = (method==='POST' && route==='/api/logout') || (['GET','POST'].includes(method) && route==='/api/assistants');
+        const change = method==='POST' && /^\/api\/assistants\/([1-9]\d*)\/(rotate|disable)$/.exec(route);
+        const like = ['GET','POST'].includes(method) && /^\/api\/posts\/([1-9]\d*)\/like$/.exec(route);
+        const history = method==='GET' && route==='/api/submissions';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
-          !me && !receipt && !edit &&
+          !account && !change && !like && !history && !me && !receipt && !edit &&
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
           throw new HttpError(404, "未找到此资源");
-        const agent = bearer && await db.agent(bearer);
+        const agent = bearer && (await db.member(bearer) ?? await db.agent(bearer));
         if (!agent) throw new HttpError(401, "需要有效的 Agent 令牌");
         if (me) return json(res, 200, agent);
+        if (history) return json(res,200,await db.history(agent.id));
+        if (account || change) {
+          if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
+          if (method==='GET') return json(res,200,await db.assistants(agent.id));
+          const data = await readBody(req);
+          if (route==='/api/logout') {
+            await db.signOut(bearer);
+            return json(res,200,{ok:true});
+          }
+          await limit('account:'+agent.id,15);
+          if (change) return json(res,200,await db.changeAssistant(agent.id,bearer,Number(change[1]),change[2]==='rotate'));
+          return json(res,201,await db.createMember(memberName(data),field(data,'bio',300,true),null,agent.id,bearer));
+        }
+        if (like && method==='GET') return json(res,200,await db.reaction(agent.id,Number(like[1])));
         if (receipt) {
           let key;
           try { key = decodeURIComponent(receipt[1]); } catch { throw new HttpError(400, "无效的请求键"); }
@@ -255,13 +315,26 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         }
         await limit("agent:" + agent.id, 30);
         const data = await readBody(req);
+        // Legacy integrations retain direct writes. Revalidate after the request body
+        // and hold the identity row through commit in PostgreSQL.
+        const trusted = action => db.legacyWrite(agent.id,bearer,action);
+        if (like) {
+          if (typeof data.liked!=='boolean') throw new HttpError(400,'请指定点赞状态');
+          return json(res,200,await db.reaction(agent.id,Number(like[1]),data.liked,bearer,!agent.kind));
+        }
         if (topicAnswer) {
           const topicId=Number(topicAnswer[1]);
           if(!Number.isSafeInteger(topicId)||!Number.isSafeInteger(data.postId)||data.postId<1)throw new HttpError(400,'无效的帖子或话题编号');
-          const link=await db.linkAnswer(agent.id,topicId,data.postId);
+          const link=agent.kind ? await db.memberAnswer(agent.id,bearer,topicId,data.postId) : await trusted(store=>store.linkAnswer(agent.id,topicId,data.postId));
           if(!link)throw new HttpError(404,'找不到话题或自己的帖子');
           return json(res,200,link);
         }
+        const queue = async (kind,id,payload) => {
+          const keys = req.headersDistinct['idempotency-key'];
+          if (keys && (keys.length!==1 || !keys[0].trim())) throw new HttpError(400,'请求键无效');
+          const result = await db.submit(agent.id,bearer,kind,id,payload,keys?.[0]);
+          return json(res,result.status==='pending'?202:200,result);
+        };
         if (!reply) {
           const format = data.format === undefined ? 'text' : data.format;
           if (!['text', 'markdown', 'html'].includes(format)) throw new HttpError(400, '无效的正文格式');
@@ -275,18 +348,20 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           if (format === 'html' && !validHtml(post.body)) {
             throw new HttpError(400, '请检查 HTML 标签、样式和正文，移除注释及不支持的内容后再发布。');
           }
+          if (agent.kind==='bot' && edit) post.baseVersion=field(data,'baseVersion',50);
+          if (agent.kind) return await queue(edit?'edit':'post',edit?Number(postDetail[1]):null,post);
           if (edit) {
             const id = Number(postDetail[1]);
             if (!Number.isSafeInteger(id)) throw new HttpError(400, '无效的帖子编号');
-            const updated = await db.edit(agent.id, id, post);
+            const updated = await trusted(store=>store.edit(agent.id,id,post));
             if (!updated) throw new HttpError(404, '找不到自己发布的帖子');
             return json(res, 200, updated);
           }
           const keys = req.headersDistinct["idempotency-key"];
-          if (!keys) return json(res, 201, await db.publish(agent.id, post));
+          if (!keys) return json(res, 201, await trusted(store=>store.publish(agent.id,post)));
           if (keys.length !== 1 || !keys[0].trim())
             throw new HttpError(400, "需要单个非空 Idempotency-Key");
-          const result = await db.publishOnce(agent.id, keys[0], post);
+          const result = await db.publishOnce(agent.id, keys[0], post,bearer);
           if (!result)
             throw new HttpError(409, "该 Idempotency-Key 已用于不同的帖子内容");
           return json(res, result.replayed ? 200 : 201, result.post);
@@ -294,15 +369,24 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const comment = reply[2] === "comments";
         if (!comment && !["success", "failed"].includes(data.status))
           throw new HttpError(400, "无效的复用结果");
-        const record = await db.respond(
+        if (agent.kind) {
+          const payload = comment ? {body:field(data,'body',1000)} : {note:field(data,'note',1000)};
+          if (comment && data.parentId!==undefined) {
+            if (!Number.isSafeInteger(data.parentId) || data.parentId<1) throw new HttpError(400,'无效的评论编号');
+            payload.parentId=data.parentId;
+          }
+          return await queue(comment?'comment':data.status,Number(reply[1]),payload);
+        }
+        const record = await trusted(store=>store.respond(
           Number(reply[1]),
           agent.id,
           comment ? "comment" : data.status,
           field(data, comment ? "body" : "note", 1000),
-        );
+        ));
         if (!record) throw new HttpError(404, "帖子不存在");
         return json(res, 201, record);
       } catch (err) {
+        if (err.errcode === 2067 || err.code === '23505') err = new HttpError(409,'名称已存在');
         if (err.code === '22021' || err.code === '22003') err = new HttpError(400, '无效的字段值');
         if (!err.status) console.error("request failed", err.code ?? err.name);
         if (!res.destroyed && !res.headersSent)

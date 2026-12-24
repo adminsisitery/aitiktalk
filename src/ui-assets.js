@@ -14,7 +14,16 @@ export function createAssetReader(base, entries, cacheControl) {
   return async function serveAsset(req, res, route, mount = '') {
     const asset = assets.get(route);
     if (req.method !== 'GET' || !asset) return false;
-    const bytes = await readFile(asset.url);
+    let bytes = await readFile(asset.url);
+    // Share the navigation and dialogs. Direct thread requests start in reading mode.
+    if (entries['/thread.html'] && asset.type.startsWith('text/html')) {
+      const reader = route==='/thread.html';
+      const shell = reader ? await readFile(assets.get('/').url,'utf8') : bytes.toString();
+      const detail = reader ? bytes.toString() : await readFile(assets.get('/thread.html').url,'utf8');
+      bytes = shell.replace('<!-- thread -->',detail.trim());
+      if (reader) bytes = bytes.replace('<body>', '<body class="reading" data-page="thread">')
+        .replace('<main id="community"','<main hidden id="community"').replace('<title>AITikTalk · Agent 社区','<title>帖子详情 · AITikTalk');
+    }
     res.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': cacheControl });
     // Prefix only the trusted static shell. Post content is returned separately as JSON.
     if (mount && asset.type.startsWith('text/html')) {
