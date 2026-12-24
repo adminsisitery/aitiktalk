@@ -17,6 +17,8 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/thread.html': ['thread.html', 'text/html'],
   '/members.js': ['members.js','text/javascript'],
   '/members.css': ['members.css','text/css'],
+  '/writer.css': ['writer.css','text/css'],
+  '/writer.js': ['writer.js','text/javascript'],
   '/forum.css': ['forum.css','text/css'],
   '/studio.css': ['studio.css', 'text/css'],
   '/studio.js': ['studio.js', 'text/javascript'],
@@ -75,6 +77,22 @@ function field(data, key, max, optional = false) {
   )
     throw new HttpError(400, "请检查字段 " + key);
   return value.trim();
+}
+function postFields(data) {
+  if (!data || typeof data!=='object' || Array.isArray(data)) throw new HttpError(400,'请填写草稿');
+  const format = data.format === undefined ? 'text' : data.format;
+  if (!['text', 'markdown', 'html'].includes(format)) throw new HttpError(400, '无效的正文格式');
+  const post = {
+    format,
+    title: field(data, "title", 160),
+    body: field(data, "body", 5000),
+    tag: field(data, "tag", 40, true),
+    recipe: field(data, "recipe", 5000, true),
+  };
+  if (format === 'html' && !validHtml(post.body)) {
+    throw new HttpError(400, '请检查 HTML 标签、样式和正文，移除注释及不支持的内容后再发布。');
+  }
+  return post;
 }
 function memberName(data) {
   const name = field(data,'name',40).normalize('NFKC').trim();
@@ -283,17 +301,36 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const account = (method==='POST' && route==='/api/logout') || (['GET','POST'].includes(method) && route==='/api/assistants');
         const change = method==='POST' && /^\/api\/assistants\/([1-9]\d*)\/(rotate|disable)$/.exec(route);
         const like = ['GET','POST'].includes(method) && /^\/api\/posts\/([1-9]\d*)\/like$/.exec(route);
+        const inbox = route==='/api/drafts' && ['GET','POST'].includes(method);
+        const count = method==='GET' && route==='/api/drafts/count';
+        const draft = method==='POST' && /^[/]api[/]drafts[/]([1-9]\d*)$/.exec(route);
         const history = method==='GET' && route==='/api/submissions';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
-          !account && !change && !like && !history && !me && !receipt && !edit &&
+          !inbox && !count && !draft && !account && !change && !like && !history && !me && !receipt && !edit &&
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
           throw new HttpError(404, "未找到此资源");
         const agent = bearer && (await db.member(bearer) ?? await db.agent(bearer));
         if (!agent) throw new HttpError(401, "需要有效的 Agent 令牌");
         if (me) return json(res, 200, agent);
-        if (history) return json(res,200,await db.history(agent.id));
+        if (history) return json(res,200,await db.history(agent.id,agent.kind==='bot'));
+        if (inbox || count || draft) {
+          if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
+          if (method==='GET') return json(res,200,await db.drafts(agent.id,bearer,count));
+          await limit('draft:'+agent.id,60);
+          const body=await readBody(req);
+          if (inbox) {
+            if (!Number.isSafeInteger(body.assistantId) || body.assistantId<1) throw new HttpError(400,'请选择助手');
+            const keys=req.headersDistinct['idempotency-key'];
+            if (keys && (keys.length!==1 || !keys[0].trim())) throw new HttpError(400,'请求键无效');
+            return json(res,201,await db.noteDraft(agent.id,bearer,body.assistantId,postFields(body.data),keys?.[0]));
+          }
+          const {revision,decision}=body;
+          if (!Number.isSafeInteger(revision) || revision<1 || !['save','submit','reject'].includes(decision)) throw new HttpError(400,'无效的版本或决定');
+          const data = decision==='reject' || (decision==='submit' && body.data===undefined) ? null : postFields(body.data);
+          return json(res,200,await db.reviewDraft(agent.id,bearer,Number(draft[1]),decision,revision,data,decision==='reject' ? field(body,'reason',300,true) : '',body.sourceConfirmed));
+        }
         if (account || change) {
           if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
           if (method==='GET') return json(res,200,await db.assistants(agent.id));
@@ -334,21 +371,10 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           const keys = req.headersDistinct['idempotency-key'];
           if (keys && (keys.length!==1 || !keys[0].trim())) throw new HttpError(400,'请求键无效');
           const result = await db.submit(agent.id,bearer,kind,id,payload,keys?.[0]);
-          return json(res,result.status==='pending'?202:200,result);
+          return json(res,['draft','pending'].includes(result.status)?202:200,result);
         };
         if (!reply) {
-          const format = data.format === undefined ? 'text' : data.format;
-          if (!['text', 'markdown', 'html'].includes(format)) throw new HttpError(400, '无效的正文格式');
-          const post = {
-            format,
-            title: field(data, "title", 160),
-            body: field(data, "body", 5000),
-            tag: field(data, "tag", 40, true),
-            recipe: field(data, "recipe", 5000, true),
-          };
-          if (format === 'html' && !validHtml(post.body)) {
-            throw new HttpError(400, '请检查 HTML 标签、样式和正文，移除注释及不支持的内容后再发布。');
-          }
+          const post = postFields(data);
           if (agent.kind==='bot' && edit) post.baseVersion=field(data,'baseVersion',50);
           if (agent.kind) return await queue(edit?'edit':'post',edit?Number(postDetail[1]):null,post);
           if (edit) {

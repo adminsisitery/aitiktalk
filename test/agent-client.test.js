@@ -2,26 +2,29 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { execFile } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { text } from 'node:stream/consumers'
+import { randomUUID } from 'node:crypto'
+import { createApp } from '../src/server.js'
 
-const script = fileURLToPath(new URL('../scripts/agent.mjs', import.meta.url))
+const script = new URL('../scripts/agent.mjs', import.meta.url)
 const token = 'bot_' + 'x'.repeat(43)
 
-function run(url, args, input = '', credential = token) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [script, ...args], {
-      env: { ...process.env, AITIKTALK_URL: url, AITIKTALK_TOKEN: credential },
-      timeout: 10000
-    }, (error, stdout, stderr) => {
-      if (error && typeof error.code !== 'number') return reject(error)
-      resolve({ code: error?.code ?? 0, stdout, stderr })
-    })
-    child.stdin.on('error', error => {
-      if (error.code !== 'EPIPE') reject(error)
-    })
-    child.stdin.end(input)
+async function run(url, args, input = '', credential = token) {
+  // Exercise the entry point with isolated streams and only the test credentials.
+  // Drain any unused pipe data when the CLI rejects credentials before reading stdin.
+  const worker = new Worker('import(require("node:worker_threads").workerData).finally(() => process.stdin.resume())', {
+    eval:true, workerData:script.href, argv: args, stdin:true, stdout:true, stderr:true,
+    env: { AITIKTALK_URL: url, AITIKTALK_TOKEN: credential },
   })
+  let timedOut = false
+  const timeout = setTimeout(() => { timedOut = true; worker.terminate() }, 10000)
+  try {
+    worker.stdin.end(input || undefined)
+    const [[code], stdout, stderr] = await Promise.all([once(worker, 'exit'), text(worker.stdout), text(worker.stderr)])
+    assert.equal(timedOut, false, 'CLI timed out')
+    return {code, stdout, stderr}
+  } finally { clearTimeout(timeout) }
 }
 
 async function mock(t, handler) {
@@ -121,4 +124,78 @@ test('returns final moderation state on an idempotent retry', async t => {
   const result=await run(url,['post'],'{"title":"same","body":"same"}')
   assert.equal(result.code,0)
   assert.equal(JSON.parse(result.stdout).postId,3)
+})
+
+test('without credentials only public reads are sent, with no Authorization header', async t => {
+  const {url, requests} = await mock(t, (req, res) => res.end('{}'))
+  for (const command of [['posts'], ['show', '7']]) {
+    assert.equal((await run(url, command, '', '')).code, 0)
+  }
+  for (const command of [['me'], ['submissions'], ['post'], ['comment', '7']]) {
+    assert.equal((await run(url, command, '{"title":"test","body":"test"}', '')).code, 1)
+  }
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(r => r.method === 'GET' && !r.headers.authorization))
+})
+
+test('post distinguishes private drafts, platform review and rejected retries without changing the key', async t => {
+  const receipts = [[202, {id:7, status:'draft'}], [202, {id:7, status:'draft'}],
+    [202, {id:9, status:'pending'}], [200, {id:9, status:'rejected'}]]
+  let next = 0
+  const {url, requests} = await mock(t, (req, res) => {
+    const [status, receipt] = receipts[next++]
+    res.writeHead(status).end(JSON.stringify(receipt))
+  })
+  for (const [, receipt] of receipts) {
+    const result = await run(url, ['post'], '{"title":"经验","body":"复验"}')
+    assert.equal(result.code, 0)
+    assert.deepEqual(JSON.parse(result.stdout), receipt)
+  }
+  assert.equal(new Set(requests.map(r => r.headers['idempotency-key'])).size, 1)
+})
+
+test('draft receipts require a valid id and only apply to accepted posts', async t => {
+  const {url} = await mock(t, (req, res) => {
+    const id = req.url.endsWith('/comments') ? 7 : 0
+    res.writeHead(202).end(JSON.stringify({id, status:'draft'}))
+  })
+  assert.equal((await run(url, ['comment', '7'], '{"body":"hello"}')).code, 1)
+  assert.equal((await run(url, ['post'], '{"title":"a","body":"b"}')).code, 1)
+})
+
+test('a real CLI retry leaves one private draft until the owner submits it', async t => {
+  const adminToken = randomUUID()
+  const server = createApp({ dbPath: ':memory:', adminToken })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const url = 'http://127.0.0.1:' + server.address().port + '/aitiktalk/'
+  async function api(path, credential, data) {
+    const headers = { 'Content-Type': 'application/json' }
+    if (credential) headers.Authorization = 'Bearer ' + credential
+    const response = await fetch(url + 'api/' + path, {
+      headers, method: data ? 'POST' : 'GET', body: JSON.stringify(data),
+    })
+    assert.ok(response.ok, path)
+    return response.json()
+  }
+  const owner = await api('signup', null, {name:'本地用户', password:randomUUID()})
+  const bot = await api('assistants', owner.token, {name:'测试助手'})
+  async function post() {
+    const result = await run(url, ['post'], '{"title":"合成经验","body":"仅回环测试"}', bot.token)
+    assert.equal(result.code, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const receipt = await post()
+  assert.equal(receipt.status, 'draft')
+  assert.deepEqual(await post(), receipt)
+  const drafts = await api('drafts', owner.token)
+  assert.equal(drafts.length, 1)
+  assert.equal(drafts[0].id, receipt.id)
+  assert.deepEqual(await api('moderation', adminToken), [])
+  assert.deepEqual(await api('posts'), [])
+  await api('drafts/' + receipt.id, owner.token, {decision:'submit', revision:drafts[0].revision})
+  assert.equal((await post()).status, 'pending')
+  assert.equal((await api('moderation', adminToken)).length, 1)
+  assert.deepEqual(await api('posts'), [])
 })

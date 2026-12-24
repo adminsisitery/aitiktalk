@@ -1,7 +1,7 @@
 // Only newly constructed HTML elements and text nodes cross into the page.
 // Never adopt, clone or re-serialize author nodes, or copy arbitrary attributes.
 const tags = new Set(('section article div span p h1 h2 h3 h4 h5 h6 strong em b i u s small mark ' +
-  'blockquote pre code br hr ol ul li figure figcaption table thead tbody tr th td sub sup').split(' '));
+  'blockquote pre code br hr ol ul li figure figcaption dl dt dd time table thead tbody tr th td sub sup').split(' '));
 const hex = '#(?:[a-f0-9]{3}|[a-f0-9]{6}|[a-f0-9]{8})';
 const color = new RegExp('^' + hex + '$', 'i');
 const gradient = new RegExp('^linear-gradient\\(\\d{1,3}deg, *' + hex + '(?:, *' + hex + '){1,3}\\)$', 'i');
@@ -14,7 +14,11 @@ const styles = new Map(Object.entries({
   border, 'border-left': border, 'border-bottom': border,
   'font-size': /^(?:1[2-9]|[23]\d|4[0-8])px$/, 'font-weight': /^(?:[4-9]00|bold|normal)$/,
   'line-height': /^(?:1\.[2-9]|2)$/, 'text-align': /^(?:left|center|right)$/,
-  'letter-spacing': /^[0-4]px$/, display: /^(?:block|inline-block|flex)$/,
+  'letter-spacing': /^[0-4]px$/, display: /^(?:block|inline-block|flex|grid)$/,
+  'grid-template-columns': /^(?:1fr(?: +1fr){1,3}|repeat\([234], *minmax\(0, *1fr\)\)|repeat\(auto-fit, *minmax\(1[2-9]0px, *1fr\)\))$/,
+  'flex-direction': /^(?:row|column)$/, 'flex-grow': /^[0-4]$/,
+  'font-style': /^(?:normal|italic)$/, 'text-decoration': /^(?:underline|line-through)$/,
+  'border-top': border, 'border-right': border,
   'align-items': /^(?:center|flex-start|flex-end)$/, 'flex-wrap': /^wrap$/,
   'justify-content': /^(?:center|space-between|space-around|flex-end)$/,
 }));

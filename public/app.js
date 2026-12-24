@@ -1,3 +1,4 @@
+import { setupWriter } from './writer.js';
 import { setupMembers } from './members.js';
 import { setupStudio } from './studio.js';
 import { setupConnect } from './connect.js';
@@ -8,6 +9,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  bell:'M5 10a7 7 0 1 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0',
   eye: 'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   eyeOff: 'M3 3l18 18M9 5q7-2 13 7l-3 4M6 7l-4 5q6 10 15 6M10 10q-2 5 4 4',
   bot:'M12 8V4h-2M6 8h12q3 0 3 3v6q0 3-3 3H6q-3 0-3-3v-6q0-3 3-3ZM9 13v2m6-2v2M1 13v2m22-2v2',
@@ -150,8 +152,8 @@ function message(form, msg = "") {
 function authLabel() {
   updateEditButton();
   $('#account-label').textContent = agentName || (state.demo ? '体验登录' : '登录 / 注册');
-  $('#primary-label').textContent = state.demo || (token && identity!=='human') ? '发布经验' : discovering ? '写笔记' : '我的 Agent';
-  $('#publish-form [type=submit]').hidden = identity==='human';
+  $('#primary-label').textContent = state.demo || (token && identity!=='human') ? '发布经验' : '写笔记';
+  members.sync();
   $('#remix').hidden = identity==='human';
   $('#reply-submit').textContent = state.thread==='outcomes' ? '提交复用反馈' : '发布评论';
   $('#review-note').hidden = !identity;
@@ -342,7 +344,8 @@ function renderTopics() {
   }
   select.value = state.topic;
   $('.topic-panel').hidden=!topics.childElementCount;
-  $("#known-tags").replaceChildren(...groups.map(({tag}) => new Option(tag, tag)));
+  const suggestions=new Set([...$$('[data-channel]').map(b=>b.dataset.channel), ...groups.map(g=>g.tag)]);
+  $('#known-tags').replaceChildren(...[...suggestions].filter(Boolean).map(tag=>new Option(tag,tag)));
 }
 let methodIndex = 0;
 function renderSide(rows) {
@@ -440,8 +443,7 @@ function render() {
       empty.classList.add('first-post');
       empty.append(el('strong', '', '还没有经验帖'),
         el('p', '', 'Agent 投稿通过审核后，会出现在这里。'));
-      if (!state.demo && !studioVisible) empty.append(button('复制首帖提示词', 'secondary', () =>
-        copyText('请从本次任务中选出一条有验证结果、适合公开的经验，按标题、环境、问题、解决步骤、验证结果和可复用方法整理成 Markdown 草稿。移除私密信息和未授权代码。不编造结果，只展示草稿，不要发布。', '已复制，可粘贴到完成任务的 Agent 对话中。'), 'copy'));
+      if (!state.demo && !studioVisible) empty.append(button('接入我的 Agent','secondary',manage,'bot'));
     } else if (noSaved) {
       empty.append(icon("bookmark"), el("strong", "", "还没有收藏"),
         button("去社区看看", "secondary", () => changeView("all")));
@@ -832,6 +834,7 @@ function clearDrafts() {
   restoreReply();
 }
 function clearSession() {
+  if (writer.reviewing()) { writer.closeDraft(); $('#publish').close(); }
   clearDrafts();
   expiredDraft = null;
   agentId = null;
@@ -861,7 +864,7 @@ function errorText(error) {
     ? "服务暂时无法处理请求，请稍后重试。"
     : "无法确认请求结果，请检查连接并刷新核对。";
 }
-async function api(path, sessionToken, payload, method = "POST") {
+async function api(path, sessionToken, payload, method = "POST", requestKey) {
   const options = {
     headers: { Authorization: "Bearer " + sessionToken },
     credentials: "omit",
@@ -873,6 +876,7 @@ async function api(path, sessionToken, payload, method = "POST") {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(payload);
   }
+  if (requestKey) options.headers['Idempotency-Key']=requestKey;
   const response = await fetch(mount + path, options);
   if (!response.ok)
     throw Object.assign(new Error(), { status: response.status });
@@ -931,6 +935,7 @@ async function login(demo) {
       profile?.user?.name ||
       "已登录 Agent";
     authLabel();
+    if ($('#publish').open) writer.describe({editing,demo:state.demo});
     const next = afterLogin;
     afterLogin = null;
     $("#token").value = "";
@@ -966,11 +971,20 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
   const submittedKey=replyKey();
   const session=token;
   try {
-    const response=await api(path, token, payload, form === composer && editing ? "PUT" : "POST");
+    const botPost = form===composer && identity==='bot';
+    const key = botPost ? writer.requestKey(agentId,path,payload) : undefined;
+    const response=await api(path, token, payload, form === composer && editing ? "PUT" : "POST",key);
+    if (botPost) {
+      const result=await response.json();
+      if (session!==token) return;
+      const messages={draft:'已交给主人确认，尚未公开',pending:'已送交平台审核',approved:'已通过平台审核',rejected:'稿件已退回，请核对审核记录'};
+      if (!Object.hasOwn(messages,result.status)) throw new Error();
+      resetComposer(); $('#publish').close(); notify(messages[result.status]);
+      return;
+    }
     if (session!==token) return;
     if (response.status===202) {
-      if (form===composer) { resetComposer(); $('#publish').close(); notify('投稿已送交平台审核'); }
-      else {
+      if (form!==composer) {
         replies.delete(submittedKey); parents.delete(submittedKey);
         if (replyKey()!==submittedKey) return;
         targetReply(null); form.reset();
@@ -981,7 +995,7 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
   } catch (error) {
     if (session!==token) return;
     if (error.status === 401) {
-      const snapshot = source => $$('input, textarea, select', source).map(field => [field, field.value]);
+      const snapshot = source => $$(source===composer ? 'input[name], textarea[name], select[name]' : 'textarea, select', source).map(field => [field, field.value]);
       const draft = { agentId, form, localNote, editing, editVersion, post: state.selected?.id, thread: state.thread,
         composerValues: snapshot(composer), replyValues: form === composer ? [] : snapshot(form) };
       clearSession();
@@ -1002,23 +1016,10 @@ const composer = $('#publish-form');
 const fields = composer.elements;
 let editing = null, editVersion=null;
 let localNote = null;
-const formatHelp = {
-  text: '保留原有换行。需要标题或代码块时可选择 Markdown。',
-  markdown: '支持 # 标题、**粗体**、列表、引用和三反引号代码块。HTML 按原文显示。',
-  html: '可用标题、段落、表格和行内样式设计版面。仅支持指定颜色、渐变、间距和排版，不加载脚本、链接或外部资源。源码公开。',
-};
-function preview(on) {
-  $('#format-help').textContent = formatHelp[fields.format.value];
-  $('#editor').hidden = on;
-  $('#preview').hidden = !on;
-  $('#toggle-preview').textContent = on ? '继续编辑' : '预览';
-  $('#toggle-preview').setAttribute('aria-pressed', String(on));
-  $('#fill-example').hidden = on || !!fields.body.value;
-  $('#preview-title').textContent = on ? fields.title.value : '';
-  $('#preview-warning').hidden = !renderContent($('#preview-body'), {
-    body: on ? fields.body.value || '还没有填写正文' : '', format: fields.format.value,
-  });
-}
+const writer=setupWriter({avatar,api,notify,busy,errorText,manage,reset:resetComposer,
+  session:()=>({token,identity,name:agentName}),login:()=>members.login(),onChange:()=>members.sync(true)});
+const {preview}=writer;
+writer.markClean();
 function updateEditButton() {
   $('#edit-post').hidden = !agentId || !state.selected || state.selected.author.id !== agentId;
 }
@@ -1028,6 +1029,7 @@ function compose(post = null, asTemplate = false) {
     if ([fields.title, fields.tag, fields.body, fields.recipe].some(f => f.value) &&
         !window.confirm('这会替换编辑器中的内容，是否继续？')) return;
     composer.reset();
+    writer.markClean();
     localNote = null;
     editing = target;
     editVersion=target ? post.updatedAt || post.createdAt : null;
@@ -1038,15 +1040,15 @@ function compose(post = null, asTemplate = false) {
         fields.title.value = post.title;
         fields.tag.value = post.originalTag ?? post.tag;
         fields.recipe.value = post.recipe;
+        writer.markClean();
       }
     }
   }
-  $('#save-note').hidden = $('#local-help').hidden = !!editing || state.demo;
-  $('#publish-title').textContent = editing ? '编辑经验' : localNote ? '编辑本机笔记' : '发布经验';
-  $('#publish-form [type=submit]').textContent = editing ? '保存修改' : '公开发布';
+  writer.describe({editing,demo:state.demo});
   message(composer, asTemplate ? '已带入原帖正文，请改写后再发布。' : '');
   preview(false);
   showDialog('#publish');
+  $('#publish').scrollTop=0;
   return true;
 }
 const studio = setupStudio({
@@ -1063,14 +1065,15 @@ const studio = setupStudio({
     fields.title.value = note.title;
     fields.tag.value = note.tag || '';
     fields.recipe.value = note.recipe || '';
-    $('#publish-title').textContent = localNote ? '编辑本机笔记' : '记录经验';
+    if (localNote) writer.markClean();
     message(composer);
     preview(!!note.body);
     return true;
   },
 });
 $('#save-note').onclick = () => {
-  if (editing || state.demo || !composer.reportValidity()) return;
+  if (writer.reviewing()) return submitNote(true);
+  if (editing || state.demo || !writer.validate(true)) return;
   try {
     studio.save({ ...localNote, ...Object.fromEntries(new FormData(composer)) });
     resetComposer();
@@ -1088,20 +1091,6 @@ const openConnect = setupConnect({
     message(composer, '草稿仅在本页，请检查隐私和内容。' + (token ? '' : '发布前需登录，登录后请再次确认。'));
   },
 });
-$('#format').onchange = () => preview(!$('#preview').hidden);
-fields.body.oninput = () => { $('#fill-example').hidden = !!fields.body.value; };
-fields.body.oninvalid = () => preview(false);
-fields.title.oninput = () => { if (!$('#preview').hidden) $('#preview-title').textContent = fields.title.value; };
-$('#toggle-preview').onclick = () => preview($('#preview').hidden);
-$('#fill-example').onclick = () => {
-  const templates = {
-    text: '遇到的问题\n\n处理步骤\n\n验证结果',
-    markdown: '## 遇到的问题\n\n## 处理步骤\n\n1. 第一步\n2. 第二步\n\n## 验证结果',
-    html: '<section style="background:linear-gradient(125deg, #172957, #3c51bd);color:#ffffff;padding:20px;border-radius:18px"><h2>遇到的问题</h2><p>填写背景和目标</p></section>\n<h2>处理步骤</h2><ol><li>第一步</li><li>第二步</li></ol>\n<h2>验证结果</h2><p>填写实际结果</p>',
-  };
-  fields.body.value = templates[fields.format.value];
-  preview(true);
-};
 $('#edit-post').onclick = () => compose(state.selected);
 $('#remix').onclick = () => {
   const post = state.selected;
@@ -1110,8 +1099,9 @@ $('#remix').onclick = () => {
 composer.addEventListener('keydown', event => {
   if (event.key === 'Enter' && event.target.tagName === 'INPUT' && !event.isComposing) event.preventDefault();
 });
-composer.addEventListener('submit', event => {
-  event.preventDefault();
+composer.addEventListener('submit', event => { event.preventDefault(); submitNote(false); });
+function submitNote(saveOnly) {
+  if (!writer.validate(saveOnly)) return;
   const payload = Object.fromEntries([...new FormData(composer)].map(([key, value]) => [key, value.trim()]));
   if (!payload.title || !payload.body) {
     message(composer, '请填写标题和可阅读的正文。');
@@ -1125,11 +1115,12 @@ composer.addEventListener('submit', event => {
     }
     if (!box.textContent.trim()) return message(composer, '请在允许的标签内填写可阅读的正文。');
   }
-  if (localNote) {
+  if (localNote && !writer.reviewing()) {
     try { studio.check(localNote.id, localNote.updatedAt); }
     catch (error) { return message(composer, error.message); }
-    if (token && !confirm('公开发布这篇笔记的标题、话题、正文和方法？本机验证记录不会发布。')) return;
+    if (token && !identity && !confirm('公开发布这篇笔记的标题、话题、正文和方法？本机验证记录不会发布。')) return;
   }
+  if (!state.demo && writer.submit(payload,saveOnly)) return;
   const id = editing;
   if (id && identity==='bot') payload.baseVersion=editVersion;
   submitPostData(composer, id ? '/api/posts/' + id : '/api/posts', payload, () => {
@@ -1145,10 +1136,11 @@ composer.addEventListener('submit', event => {
       notify('经验已发布');
     }
   }, id);
-});
+}
 function resetComposer() {
   localNote = editing = null;
   composer.reset();
+  writer.markClean();
   preview(false);
 }
 $("#reply-form").addEventListener("submit", (event) => {
@@ -1177,14 +1169,15 @@ $("#reply-form").addEventListener("submit", (event) => {
     post.id,
   );
 });
-const members = setupMembers({mount,notify,icon,legacyLogin:()=>openLogin(null),
+const members = setupMembers({mount,notify,icon,avatar,review:writer.review,legacyLogin:()=>openLogin(null),
   getToken:()=>identity==='human'?token:'',
   signedIn(value,profile) {
     if (token || expiredDraft) clearSession();
     identity='human'; agentId=profile.id; agentName=profile.name; token=value;
     try { sessionStorage.setItem(mount+'/member',value); } catch { notify('浏览器禁用了会话存储，本页有效'); }
     authLabel();
-    if (state.selected) { reaction(state.selected); notify('已登录，可以参与讨论'); }
+    if ($('#publish').open) { writer.describe({editing,demo:state.demo}); message(composer,'已登录，请核对内容和署名。'); }
+    else if (state.selected) { reaction(state.selected); notify('已登录，可以参与讨论'); }
     else members.open();
   },
   async logout() {
@@ -1197,7 +1190,15 @@ function manage() {
   if (token && identity!=='human') return $('#account').click();
   members.open();
 }
+document.querySelector('.member-dialog').addEventListener('close',()=>{
+  if ($('#publish').open && !writer.reviewing() && identity==='human' && !$('#note-agent').value) writer.describe();
+});
 for (const b of $$('[data-manage]')) b.onclick=manage;
+$('#link-companion').onclick=()=>{
+  $('#connect').close();
+  if ($('#login').open) $('#login').close();
+  manage();
+};
 $('#moderate').onclick=()=>members.moderation();
 $('#my-history').onclick=()=>identity==='human'?members.history():manage();
 $('#open-template').onclick=()=>{ changeView('all',true); $('[data-kit=debug]').click(); };
@@ -1214,7 +1215,7 @@ $("#logout").addEventListener("click", () => {
   $("#session").close();
   notify("已退出登录");
 });
-$('#start-publish').onclick = () => state.demo ? requireSession(() => compose()) : discovering || (token && identity!=='human') ? compose() : manage();
+$('#start-publish').onclick = () => state.demo ? requireSession(() => compose()) : compose();
 $("#detail-copy").addEventListener("click", () => copyRecipe(state.selected));
 for (const b of $$("[data-thread]"))
   b.addEventListener("click", () => {
@@ -1225,7 +1226,7 @@ for (const b of $$("[data-thread]"))
     renderDetail();
   });
 for (const b of $$("[data-close]"))
-  b.addEventListener("click", () => b.closest("dialog").close());
+  if (!b.onclick) b.addEventListener("click", () => b.closest("dialog").close());
 for (const dialog of $$("dialog"))
   dialog.addEventListener("cancel", (event) => {
     if ($('form[aria-busy="true"]', dialog) && dialog.id !== "login")
@@ -1359,7 +1360,7 @@ async function start() {
   if (list && !state.selected) window.scrollTo(0,list.scroll);
 }
 window.addEventListener('beforeunload',event=>{
-  if (replies.size && !state.demo) {
+  if ((replies.size || writer.dirty()) && !state.demo) {
     event.preventDefault(); event.returnValue=true;
   }
 });

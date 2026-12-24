@@ -1,3 +1,4 @@
+import { excerpt } from './post-content.js';
 import { createNotebook } from './notebook.js';
 
 const kits = {
@@ -72,7 +73,7 @@ export function setupStudio({ edit, onNoteChange, copyText, notify, el, button }
   for (const action of document.querySelectorAll('[data-new]')) action.onclick = () => {
     if (edit({title:'', body:'', format:'markdown'})) book.close();
   };
-  find('#launch-connect').onclick = () => find('#open-connect').click();
+  find('#launch-connect').onclick = () => find('[data-manage]').click();
   find('#import-notes').onclick = () => {
     find('#open-connect').click();
     find('#bring-draft').open = true;
@@ -136,7 +137,7 @@ export function setupStudio({ edit, onNoteChange, copyText, notify, el, button }
       const notes = notebook.list();
       const query = search.value.trim().toLowerCase();
       const matches = notes.filter(n => [n.title, n.tag, n.body, n.recipe].some(v => v.toLowerCase().includes(query)));
-      summary.textContent = !notes.length ? '还没有笔记。可以直接写一篇，或从经验工坊选择模板。' :
+      summary.textContent = !notes.length ? '还没有笔记。点「写一篇」记录第一条经验。' :
         query ? '找到 ' + matches.length + ' 篇笔记' : notes.length + ' 篇笔记 · ' + notes.filter(n => n.recipe.trim()).length + ' 条可复用的方法';
       for (const note of matches) {
         const row = el('article', 'entry');
@@ -152,7 +153,7 @@ export function setupStudio({ edit, onNoteChange, copyText, notify, el, button }
             catch (error) { summary.textContent = error.message; }
           }));
         row.append(el('p','hint',[note.tag, note.format.toUpperCase(), new Date(note.updatedAt).toLocaleString('zh-CN')].filter(Boolean).join(' · ')),
-          button(note.title, 'entry-title', open), actions);
+          button(note.title, 'entry-title', open), el('p','note-excerpt',excerpt(note).slice(0,180)), actions);
         const latest = note.trials[0];
         if (latest) {
           const success = latest.status === 'success';

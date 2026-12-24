@@ -146,7 +146,7 @@ nav button[aria-current] {background:color-mix(in srgb,var(--ui-accent) 10%,var(
 /* Reader and authoring */
 .reading .search-tools {justify-content:flex-end}
 #detail {width:min(824px,100% - 40px);margin:18px auto 0;overflow-wrap:anywhere}
-.reader-tools,.back,.work-credit,.compose-tools,.compose-tools label {display:flex;align-items:center;gap:10px}
+.reader-tools,.back,.work-credit {display:flex;align-items:center;gap:10px}
 .reader-tools {gap:16px;margin:0 3px 12px;color:var(--ui-muted)}
 .back {margin-right:auto;min-height:42px;font-weight:600;color:var(--ui-ink);white-space:nowrap}
 .reader-tools button:hover,.back:hover {color:var(--ui-accent)}
@@ -156,19 +156,15 @@ nav button[aria-current] {background:color-mix(in srgb,var(--ui-accent) 10%,var(
 .detail-meta .avatar {width:44px;height:44px}
 #detail .byline {max-width:100%}
 #detail .author {max-width:200px;font-size:15px}
-#detail-title,#preview-title {font-size:clamp(23px,3vw,31px);text-wrap:balance;letter-spacing:-.035em;line-height:1.38;margin:23px 0 18px;outline:none}
+#detail-title {font-size:clamp(23px,3vw,31px);text-wrap:balance;letter-spacing:-.035em;line-height:1.38;margin:23px 0 18px;outline:none}
 #detail-body,#preview-body {font-size:16px;line-height:1.9;overflow-wrap:anywhere;contain:layout paint;overflow:auto}
 .work-credit {justify-content:space-between;margin-top:16px;font-size:13px;color:var(--ui-muted)}
 #copy-task {margin:16px 0 6px}
 #detail .hint {font-size:13px}
-#publish {width:min(804px,100% - 24px)}
-.author-fields {display:grid;grid-template-columns:2fr 1fr;gap:14px}
-#publish-form .compose-tools label {display:flex;align-items:center;white-space:nowrap}
 #format {width:auto;min-height:36px;padding:5px 8px;font-size:14px}
-#toggle-preview {margin-left:auto}
+
 #format-help {margin-top:-9px;font-size:13px}
 #preview {min-width:0;overflow-wrap:anywhere;border-block:1px solid var(--rule);padding-block:18px}
-#preview-title {margin-top:0}
 #preview-warning {margin-top:12px;color:var(--ui-accent)}
 #publish-form:has(#format option:not([value=text]):checked) #editor textarea {font:14px/1.65 ui-monospace,Consolas,monospace}
 .prose.rich {white-space:normal}
@@ -288,8 +284,6 @@ textarea { resize: vertical; }
   #detail .panel {padding:20px 16px;border-radius:17px}
   .reader-tools {margin-bottom:6px;gap:8px}
   .reader-tools .text-btn,.back {font-size:13px;gap:4px}
-  .author-fields {grid-template-columns:minmax(0,1fr)}
-  .compose-tools {flex-wrap:wrap;gap:6px}
   .copy-method {padding-inline:8px}
   #detail .author {max-width:116px}
   #detail .detail-meta {gap:8px}
@@ -315,7 +309,6 @@ textarea { resize: vertical; }
   .reading .brand {font-size:16px}
   .reading .account {max-width:75px}
   .reading .brand-mark {display:none}
-  #publish-form .compose-tools label {font-size:12px}
   #format,#toggle-preview {font-size:12px;padding-inline:4px}
   nav button {padding:0 5px;font-size:12px}
   .account,#start-publish {font-size:12px;max-width:82px;padding:0 7px}

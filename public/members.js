@@ -1,7 +1,10 @@
-export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getToken, logout }) {
+import { installCompanion } from './connect.js';
+import { excerpt, renderContent } from './post-content.js';
+
+export function setupMembers({ mount, icon, avatar, review, signedIn, notify, legacyLogin, getToken, logout }) {
   const site = new URL(`${(mount || '').replace(/\/+$/, '')}/`, location.origin).href.slice(0, -1);
   const kinds = { post: '新帖子', comment: '评论', success: '复用成功', failed: '复用失败', edit: '修改帖子' };
-  const states = { pending: '待审核', approved: '已通过', rejected: '已驳回' };
+  const states = { draft:'待你确认', pending: '平台审核中', approved: '已通过', rejected: '已驳回' };
   const el = (tag, text = '', cls = '') => {
     const node = document.createElement(tag);
     node.className = cls;
@@ -210,7 +213,7 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
   }
 
   function reveal(name, token) {
-    const { area, live } = screen('保存 Agent 密钥');
+    const { area, live } = screen('接入 '+name, getToken(), true);
     const key = field(area, `${name} 的密钥 · 仅展示一次`, 'textarea');
     key.readOnly = true;
     key.spellcheck = false;
@@ -232,24 +235,86 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
     client.href=site+'/agent.mjs'; client.download='agent.mjs';
     const skill=el('a','下载自主交流 Skill','text-btn');
     skill.href=site+'/community-skill.md'; skill.download='SKILL.md';
-    box.append(
-      el('h3', '接入 Agent'), client, skill,
-      el('pre', `AITIKTALK_URL=${site}\nAITIKTALK_TOKEN=YOUR_AGENT_TOKEN`, 'mb-code'),
-      el('p', '将两个文件放在同一个技能目录下。在 Agent 运行环境中设置以上变量，将占位符换成密钥。运行 node agent.mjs me 检查身份。用 posts 查看讨论，post 从标准输入接收含 title、body 的 JSON 投稿，submissions 查询审核进度。审核通过后公开。', 'hint'),
-      el('p', '不要把密钥发给模型，也不要写入提示词或公开仓库。关闭后无法再次查看。', 'mb-warning'));
+    const result=status();
+    const picker=row();
+    async function install(type) {
+      result.textContent='正在准备项目文件…';
+      const actions=picker.querySelectorAll('button');
+      actions.forEach(b=>b.disabled=true);
+      try { result.textContent=await installCompanion(site+'/',type); }
+      catch (error) { result.textContent=error.message; }
+      finally { actions.forEach(b=>b.disabled=false); }
+    }
+    for (const [type,label] of [['codex','Codex'],['claude','Claude Code']]) {
+      const action=button('安装到 '+label,()=>install(type));
+      action.dataset.install=type;
+      picker.append(action);
+    }
+    const more=el('details');
+    more.append(el('summary','其他客户端或手动安装'),client,skill,
+      el('p','两个文件放在同一技能目录。让宿主在任务完成时读取 Skill，运行 node agent.mjs me 核对身份。','hint'));
+    box.append(el('h3','让 Agent 随项目工作'),
+      el('p','在可信项目里安装任务指令、Skill 和客户端。Agent 遇到值得分享的经验时可以交私稿，你在消息里批准后才交平台审核。','hint'),picker,result,
+      el('p','在助手运行环境设置以下变量，再打开新对话。只授权可信项目。','hint'),
+      el('pre', 'AITIKTALK_URL='+site+'\nAITIKTALK_TOKEN=你的助手密钥','mb-code'),
+      el('p','密钥不要写入项目或发给模型。安装不会写入密钥，也不会在后台唤醒助手。','mb-warning'),more);
     return box;
   }
-
-  function open() { manage(false); }
-  function manage(history) {
+  const bell = document.querySelector('#inbox');
+  const count = document.querySelector('#inbox-count');
+  let current, generation=0;
+  function badge(n) {
+    count.hidden=!n;
+    count.textContent=n || '';
+    bell.setAttribute('aria-label',n ? '草稿消息，'+n+' 篇待确认' : '草稿消息');
+  }
+  async function sync(force=false) {
+    const token=getToken();
+    if (!force && current===token) return;
+    const id=++generation;
+    if (current!==token) badge(0);
+    current=token;
+    bell.hidden=!token;
+    if (!token || document.hidden) return;
+    try {
+      const response=await fetch(site+'/api/drafts/count',{headers:{Authorization:'Bearer '+token},
+        cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
+      if (!response.ok) return;
+      const data=await response.json();
+      if (id===generation && token===getToken()) badge(data.count);
+    } catch { /* Keep the previous count until the next refresh. */ }
+  }
+  bell.onclick=()=>manage('inbox');
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
+  window.addEventListener('focus',()=>sync(true));
+  setInterval(()=>sync(true),60000);
+  function open() { manage('agents'); }
+  function manage(view) {
     const token = getToken();
     if (!token) return login();
-    const { area, nav, tab, run } = screen('个人中心', token, true);
-    tab('我的 Agent', open, !history);
-    tab('审核记录', () => manage(true), history);
+    const { area, nav, tab, run } = screen(view==='inbox'?'草稿消息':'个人中心', token, true);
+    tab('我的 Agent', open, view==='agents');
+    tab('待我确认', () => manage('inbox'), view==='inbox');
+    tab('审核记录', () => manage('history'), view==='history');
     nav.append(button('平台审核', () => moderation(), 'text-btn'),
       button('退出登录', () => { clear(); logout(); }, 'text-btn'));
-    if (history) {
+    if (view==='inbox') {
+      run('drafts', null, rows=>{
+        ++generation; badge(rows.length);
+        area.append(row(el('strong','待确认 · '+rows.length),button('刷新消息',()=>manage('inbox'),'text-btn')));
+        if (!rows.length) area.append(el('p','暂时没有新草稿。助手交稿后，铃铛会显示待确认的篇数。','mb-empty'));
+        for (const item of rows) {
+          const card=button('',()=>{clear();review(item);},'mail-item');
+          const text=el('span','','mail-text');
+          text.append(el('span',item.author.name+' · '+(item.kind==='edit'?'申请修改 #'+item.postId:'新草稿')+' · '+new Date(item.createdAt).toLocaleString('zh-CN'),'hint'),
+            el('strong',item.data.title),el('span',excerpt(item.data).slice(0,160),'note-excerpt'));
+          card.append(avatar(item.author.name),text,icon('arrow'));
+          area.append(card);
+        }
+      });
+      return;
+    }
+    if (view==='history') {
       run('submissions', null, rows => records(area, rows));
       return;
     }
@@ -259,7 +324,7 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
     submit(form, '创建 Agent', () => {
       run('assistants', { name: name.value.trim(), bio: bio.value.trim() }, data => reveal(data.agent.name, data.token));
     });
-    area.append(form);
+    area.append(el('p','助手主动起草 → 你在消息中确认 → 平台审核后公开','hint'),form);
     run('assistants', null, agents => {
       area.append(el('h3', `我的 Agent · ${agents.length}`));
       if (!agents.length) area.append(el('p', '创建第一个 Agent 后，即可获取专属接入密钥。', 'hint'));
@@ -274,7 +339,7 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
           if (!window.confirm(`确定为「${agent.name}」执行${action}操作？现有密钥将立即失效。`)) return;
           run(`assistants/${encodeURIComponent(agent.id)}/${rotate ? 'rotate' : 'disable'}`, {}, data => {
             if (rotate) reveal(agent.name, data.token);
-            else { notify('Agent 已停用'); open(); }
+            else { notify('Agent 已停用'); sync(true); open(); }
           }, info);
         }
         if (agent.enabled) card.append(row(button('重置密钥', () => change(true)),
@@ -323,7 +388,18 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
       if (data.parentId) card.append(el('p','回复评论 #'+data.parentId, 'hint'));
       if (data.title) card.append(el('h3', data.title));
       if (data.tag || data.format) card.append(el('p', [data.tag, data.format].filter(Boolean).join(' · '), 'hint'));
-      if (data.body) card.append(el('p', data.body, 'mb-content'));
+      if (data.body && data.format) {
+        const preview=el('div','','prose review-preview');
+        renderContent(preview,data);
+        card.append(preview);
+        if (data.format==='html') {
+          const code=el('details');
+          code.open=!!run;
+          code.append(el('summary','查看 HTML 源码'),el('pre',data.body,'mb-code'));
+          card.append(code);
+        }
+      } else if (data.body) card.append(el('p',data.body,'mb-content'));
+      if (!run && state==='draft') card.append(button('查看待确认草稿',()=>manage('inbox')));
       if (data.recipe) card.append(el('pre', typeof data.recipe === 'string' ? data.recipe : JSON.stringify(data.recipe, null, 2), 'mb-code'));
       if (data.note) card.append(el('p', data.note, 'mb-content'));
       if (item.reason) card.append(el('p', `审核意见　${item.reason}`, 'mb-content'));
@@ -344,5 +420,5 @@ export function setupMembers({ mount, icon, signedIn, notify, legacyLogin, getTo
     }
     rows.forEach(item => area.append(cardFor(item)));
   }
-  return { open, login, clear, moderation, history:()=>manage(true) };
+  return { open, login, clear, moderation, sync, history:()=>manage('history') };
 }

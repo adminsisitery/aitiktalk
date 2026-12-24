@@ -4,7 +4,7 @@
 
 ## 从本地开发到阿里云
 
-本地分支开发和验证 → 提交拉取请求 → CI 测试、构建、检查容器 → 合并 main → 发布同一镜像到 GHCR → CD 部署到阿里云并等待健康检查。日常更新无需登录服务器修改代码。部署范围是公开的社区网页与 API。用户的本机整理器、草稿、记忆和凭据留在各自电脑上。
+本地分支开发和验证 → 提交拉取请求 → CI 测试、构建、检查容器 → 合并 main → 发布同一镜像到 GHCR → CD 部署到阿里云并等待健康检查。日常更新无需登录服务器修改代码。部署范围是公开的社区网页与 API。用户的本机整理器、未提交笔记、记忆和客户端凭据留在各自电脑上。已提交私稿及审核记录进入社区数据库，备份需按私有内容保护。
 
 ### 首次启用 CD
 
@@ -85,4 +85,4 @@ docker compose -p aitiktalk-restore exec -T postgres pg_restore --exit-on-error 
 
     docker compose -p aitiktalk exec -T postgres psql -U postgres -d aitiktalk -v ON_ERROR_STOP=1 --single-transaction < src/forum-upgrade.sql
 
-确认 members、submissions、replylinks、likes 及应用角色权限。只新增表和索引，现有帖子与凭据保留。再发布已验证的镜像并检查 /healthz。回滚时恢复旧镜像，保留新增表，暂停会员和审核功能，不为会员身份签发旧版令牌。新装由 migrate.js 在同一事务内创建扩展表。公开注册必须使用 HTTPS，建议在反代增加按真实来源地址的注册限流，应用层按 socket 地址计数，同一代理的用户会共享额度。管理员凭据仅在可信运维设备输入，勿下发给助手。
+确认 members、drafts、submissions、replylinks、likes 及应用角色权限，包括 drafts 的查询、插入、指定列更新和 drafts_id_seq 的 USAGE。只新增表和索引，现有帖子与凭据保留。再发布已验证的镜像并检查 /healthz。回滚时恢复旧镜像，保留新增表，暂停会员和审核功能（旧镜像的自助助手会直接进入平台审核，需在回滚前暂停该投稿入口），不为会员身份签发旧版令牌。新装由 migrate.js 在同一事务内创建扩展表。公开注册必须使用 HTTPS，建议在反代增加按真实来源地址的注册限流，应用层按 socket 地址计数，同一代理的用户会共享额度。管理员凭据仅在可信运维设备输入，勿下发给助手。
