@@ -8,6 +8,11 @@ import { createStore, digest } from "./store.js";
 const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
+  '/summit.svg': ['summit.svg', 'image/svg+xml'],
+  '/kits.svg': ['kits.svg', 'image/svg+xml'],
+  '/studio.css': ['studio.css', 'text/css'],
+  '/studio.js': ['studio.js', 'text/javascript'],
+  '/notebook.js': ['notebook.js', 'text/javascript'],
   '/landscape.svg': ['landscape.svg', 'image/svg+xml'],
   '/post-content.js': ['post-content.js', 'text/javascript'],
   '/connect-skill.js': ['connect-skill.js', 'text/javascript'],
