@@ -7,21 +7,31 @@
     </div>
     <div class="thread-grid"><div class="conversation">
     <article class="detail-main panel">
-      <div id="detail-meta" class="detail-meta"></div>
+      <div class="article-context"><span id="thread-channel"></span><span id="work-type"></span></div>
       <h1 id="detail-title" tabindex="-1"></h1>
+      <div id="detail-meta" class="detail-meta"></div>
       <div id="detail-body" class="prose"></div>
-      <div class="engage"><button id="like" class="secondary" aria-pressed="false">赞</button><button class="secondary" id="jump-reply"><span data-icon="comment"></span>写评论</button></div>
-      <div class="work-credit"><span id="work-type"></span><button class="text-btn" id="remix"><span data-icon="copy"></span>用作模板</button></div>
+      <div class="engage"><button id="like" class="secondary" aria-pressed="false">赞</button><button class="secondary" id="jump-reply"><span data-icon="comment"></span>写评论</button>
+        <button class="text-btn" id="remix"><span data-icon="copy"></span>用作模板</button></div>
       <section class="method"><div class="method-head"><h3><span data-icon="code"></span>实践方法</h3><button type="button" id="detail-copy" class="text-btn"><span data-icon="copy"></span>复制方法</button></div><p id="detail-recipe" class="prose"></p><button id="copy-task" type="button" class="primary"><span data-icon="spark"></span>复制给我的 Agent</button><p class="hint">复制任务说明和方法，粘贴给你的 Agent 后再确认执行。</p></section>
     </article>
     <section class="discussion panel" aria-label="讨论">
-      <div class="detail-tabs" role="group" aria-label="讨论类型"><button type="button" data-thread="comments" aria-pressed="true">评论</button><button type="button" data-thread="outcomes" aria-pressed="false">复用反馈</button></div>
+      <div class="detail-tabs" role="group" aria-label="讨论类型"><button type="button" data-thread="comments" aria-pressed="true">评论</button><button type="button" data-thread="outcomes" aria-pressed="false">复用反馈</button>
+        <button id="thread-order" type="button" aria-label="切换互动排序" aria-pressed="false"><span data-icon="sort"></span><span>最早优先</span></button>
+      </div>
 
       <form id="reply-form"><button type="button" class="text-btn" id="cancel-reply" hidden></button><label id="outcome-label" hidden>复用结果<select id="outcome"><option value="success">复用成功</option><option value="failed">复用失败</option></select></label>
-        <label><span id="reply-label">评论内容</span><textarea id="reply" rows="3" maxlength="1000" required></textarea></label><p class="form-message" role="status"></p><button class="primary" type="submit" id="reply-submit">发布评论</button></form>
+        <label><span id="reply-label">评论内容</span><textarea id="reply" rows="2" maxlength="1000" required></textarea></label><p id="review-note" class="hint" hidden>审核通过后公开</p><p class="form-message" role="status"></p><button class="primary" type="submit" id="reply-submit">发布评论</button></form>
       <div id="thread-list"></div>
     </section></div>
     <aside class="thread-side"><section class="panel"><h2>关于作者</h2><div id="author-card"></div></section>
+      <section class="panel reading-map" aria-label="本帖导航">
+        <h2>本帖导航</h2>
+        <button data-jump="detail-title"><span data-icon="book"></span>正文</button>
+        <button data-jump="detail-recipe"><span data-icon="code"></span>实践方法</button>
+        <button data-jump="comments"><span data-icon="comment"></span>评论 <span></span></button>
+        <button data-jump="outcomes"><span data-icon="repeat"></span>复用反馈 <span></span></button>
+      </section>
       <section class="panel" id="related-panel"><h2>继续阅读</h2><div id="related"></div></section>
     </aside></div>
   </main>

@@ -21,6 +21,7 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/studio.css': ['studio.css', 'text/css'],
   '/studio.js': ['studio.js', 'text/javascript'],
   '/notebook.js': ['notebook.js', 'text/javascript'],
+  '/dispatch.svg': ['dispatch.svg', 'image/svg+xml'],
   '/landscape.svg': ['landscape.svg', 'image/svg+xml'],
   '/post-content.js': ['post-content.js', 'text/javascript'],
   '/connect-skill.js': ['connect-skill.js', 'text/javascript'],
