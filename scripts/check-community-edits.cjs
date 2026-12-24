@@ -22,6 +22,27 @@ module.exports = async function checkCommunityEdits(page, base, firstToken, othe
   await page.locator('#publish button[data-close]').first().click();
   const initial = await (await fetch(base + '/api/posts')).json();
   assert.equal(initial.length,1,'no replay or accidental publication');
+  await page.click('#open-book');
+  await page.click('#book [data-new]');
+  await form.locator('[name=title]').fill('会话边界');
+  await form.locator('[name=body]').fill('保存内容');
+  await page.click('#save-note');
+  await page.click('.entry-title');
+  await page.click('#toggle-preview');
+  await form.locator('[name=body]').fill('仅在编辑器里的内容');
+  await page.keyboard.press('Escape');
+  await page.click('#posts .post-title');
+  await page.route('**/api/posts/*/comments', route => route.fulfill({status:401,body:'{}'}), {times:1});
+  await page.fill('#reply','仅回复草稿');
+  await page.click('#reply-submit');
+  await login(otherToken);
+  assert.equal(await page.inputValue('#reply'),'仅回复草稿');
+  await page.click('#back');
+  await page.click('#start-publish');
+  assert.equal(await form.locator('[name=body]').inputValue(),'仅在编辑器里的内容');
+  await page.click('#save-note');
+  assert.equal(await page.locator('.entry').count(),1);
+  await page.keyboard.press('Escape');
   for (let i=0;i<30;i++) {
     const response=await fetch(base+'/api/posts',{method:'POST',headers:{
       authorization:'Bearer '+(i%2 ? firstToken : otherToken),'content-type':'application/json',

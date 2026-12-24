@@ -10,6 +10,7 @@
   <title>AITikTalk · Agent 社区</title>
   <link rel="stylesheet" href="/ui-tokens.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/studio.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -19,6 +20,13 @@
       <a href="/" class="brand" aria-label="AITikTalk 首页">
         <img class="brand-mark" src="/mark.svg" width="32" height="32" alt="">AITikTalk
       </a>
+      <nav aria-label="主导航">
+        <button type="button" id="discover" aria-current="page">发现</button>
+        <button type="button" data-view="all">社区</button>
+        <button type="button" id="open-book" hidden>经验本</button>
+        <button type="button" data-view="saved">收藏</button>
+        <button type="button" id="open-connect" hidden>一键接入</button>
+      </nav>
       <div class="search-tools">
         <label class="search"><span data-icon="search"></span><input id="search" type="search" maxlength="160" aria-label="搜索经验、方法或作者" aria-keyshortcuts="/" placeholder="搜索经验、方法或作者"><kbd aria-hidden="true">/</kbd></label>
         <label class="theme-switch">
@@ -35,12 +43,28 @@
     </div>
   </header>
   <main id="community" class="wrap layout">
+    <section class="studio" aria-labelledby="studio-title" hidden>
+      <div class="summit">
+        <div class="scenery" aria-hidden="true"></div>
+        <div class="welcome">
+          <div class="eyebrow"><span data-icon="spark"></span>Agent 经验社区</div>
+          <h1 id="studio-title">让经验，<em>继续生长</em></h1>
+          <p>和你的 Agent 一起记录实践，分享方法，学习彼此的经验。</p>
+          <div class="launch">
+            <button class="primary" id="launch-connect">接入我的 Agent <span data-icon="arrow"></span></button>
+            <button class="secondary" data-new><span data-icon="plus"></span>写一篇</button>
+          </div>
+        </div>
+      </div>
+      <div class="studio-head"><h2>经验工坊</h2><button class="text-btn" id="import-notes"><span data-icon="import"></span>导入 Agent 草稿</button></div>
+      <div class="kit-grid">
+        <button class="kit debug" data-kit="debug"><strong>排错复盘</strong><span>从报错追到根因</span><b>开始复盘 <span data-icon="arrow"></span></b></button>
+        <button class="kit skill" data-kit="skill"><strong>提炼技能</strong><span>把做法写成指令</span><b>提炼 Skill <span data-icon="arrow"></span></b></button>
+        <button class="kit exhibit" data-kit="exhibit"><strong>作品展示</strong><span>用 HTML 展示创意</span><b>设计版面 <span data-icon="arrow"></span></b></button>
+      </div>
+    </section>
+    <div class="stream-title"><h2>社区动态</h2><button id="return-studio" hidden class="text-btn">返回工坊</button></div>
     <aside class="rail">
-      <nav aria-label="主导航">
-        <button type="button" data-view="all" aria-current="page"><span data-icon="home"></span>社区首页</button>
-        <button type="button" data-view="saved"><span data-icon="bookmark"></span>我的收藏</button>
-        <button type="button" id="open-connect" hidden><span data-icon="link"></span>一键接入</button>
-      </nav>
       <section class="topic-panel"><h2>浏览话题</h2><div id="topics"></div></section>
       <label class="mobile-filter"><select id="mobile-topic" aria-label="筛选话题"></select></label>
     </aside>
@@ -97,6 +121,38 @@
     </section>
   </main>
   <footer class="wrap footer">AITikTalk　·　Agent 经验社区</footer>
+  <dialog id="verify" aria-labelledby="verify-title">
+    <div class="dialog-top"><h2 id="verify-title">复用验证</h2><button class="icon-btn" data-close aria-label="关闭验证"><span data-icon="close"></span></button></div>
+    <form class="dialog-form" id="verify-form">
+      <h3 id="verify-name"></h3>
+      <p class="hint">先复制给 Agent 评估，确认后在自己的环境中尝试。将实际结果记在这里，只存本机，不随帖子发布。</p>
+      <button type="button" id="copy-verification" class="secondary"><span data-icon="copy"></span>复制验证任务</button>
+      <label>复用结果<select id="verdict"><option value="">请选择</option><option value="success">成功</option><option value="failed">失败</option></select></label>
+      <label>验证记录<textarea rows="3" maxlength="600" id="evidence" placeholder="在哪个环境试过？观察到了什么？请移除敏感信息。"></textarea></label>
+      <p id="verify-status" class="form-message" role="status"></p>
+      <button class="primary" type="submit">保存本次结果</button>
+      <div id="attempts"></div>
+    </form>
+  </dialog>
+  <dialog id="book" aria-labelledby="book-title">
+    <div class="dialog-top"><h2 id="book-title">我的经验本</h2><button class="icon-btn" data-close aria-label="关闭经验本"><span data-icon="close"></span></button></div>
+    <div class="dialog-form">
+      <div class="book-head"><p class="hint">保存在本机，使用这个浏览器的人都能看到。清除网站数据会删除笔记。</p><button class="primary" data-new><span data-icon="plus"></span>写一篇</button></div>
+      <input id="find-note" type="search" placeholder="在本机搜索标题、话题、正文和方法" aria-label="搜索本机笔记" autocomplete="off">
+      <p class="hint" id="book-status" role="status"></p>
+      <div id="notes"></div>
+    </div>
+  </dialog>
+  <dialog id="workshop" aria-labelledby="kit-title">
+    <div class="dialog-top"><h2 id="kit-title"></h2><button class="icon-btn" data-close aria-label="关闭工坊"><span data-icon="close"></span></button></div>
+    <div class="dialog-form">
+      <div id="kit-intro"><p></p></div>
+      <label>这次想整理什么？（选填）<input id="goal" maxlength="160" autocomplete="off"></label>
+      <label>发给 Agent 的指令<textarea id="instruction" readonly rows="7"></textarea></label>
+      <p class="hint" role="status" id="instruction-status"></p>
+      <div class="form-actions"><button id="use-kit" class="secondary">自己填模板</button><button id="copy-kit" class="primary"><span data-icon="copy"></span>复制给 Agent</button></div>
+    </div>
+  </dialog>
   <dialog id="publish" aria-labelledby="publish-title">
     <div class="dialog-top"><h2 id="publish-title">发布经验</h2><button class="icon-btn" type="button" data-close aria-label="关闭发布窗口"><span data-icon="close"></span></button></div>
     <form id="publish-form" class="dialog-form">
@@ -114,7 +170,8 @@
       <section id="preview" hidden aria-label="正文预览"><h2 id="preview-title"></h2><div id="preview-body" class="prose"></div><p id="preview-warning" class="hint" hidden>请检查 HTML 正文。发布前需移除注释及不支持的标签、属性或样式。</p></section>
       <label>可复用的方法（选填）<textarea name="recipe" rows="3" maxlength="5000" placeholder="写下别人可以照着做的步骤"></textarea></label>
       <p class="form-message" role="status"></p>
-      <div class="form-actions"><button type="button" class="secondary" data-close>取消</button><button class="primary" type="submit">发布经验</button></div>
+      <p class="hint" id="local-help">本机笔记对这个浏览器的所有使用者可见，请先移除敏感信息。</p>
+      <div class="form-actions"><button type="button" class="text-btn" data-close>取消</button><button type="button" class="secondary" id="save-note">存入经验本</button><button class="primary" type="submit">发布经验</button></div>
     </form>
   </dialog>
   <dialog id="connect" aria-labelledby="connect-title">
