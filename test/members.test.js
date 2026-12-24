@@ -41,11 +41,13 @@ test('双账号、助手授权、审核、引用回复与撤销',async t=>{
   const approve=async (draft,status=200)=>api('moderation/'+draft.id,adminToken,{decision:'approved'},status);
   const published=await approve(draft); await approve(draft,409);
   assert.equal(published.postId,1);
+  post.baseVersion=(await api('posts/1')).createdAt;
   await api('posts/1',y.token,post,404,null,'PUT');
   const edit=await api('posts/1',x.token,{...post,title:'修订'},202,null,'PUT');
   await api('posts/1',x.token,post,409,null,'PUT');
   assert.equal((await api('posts/1')).title,post.title); await approve(edit);
   assert.equal((await api('posts/1')).title,'修订');
+  await api('posts/1',x.token,post,409,null,'PUT');
   const comment=await api('posts/1/comments',b.token,{body:'能复现吗'},202);
   assert.equal((await api('posts/1')).commentCount,0);
   const parentId=(await approve(comment)).resultId;

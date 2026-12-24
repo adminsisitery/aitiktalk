@@ -115,6 +115,10 @@ export function createStore(dbPath) {
   }
   return {
     ...community,
+    legacyWrite(id,token,action) {
+      if (this.agent(token)?.id!==id) throw Object.assign(new Error('授权已失效'),{status:401});
+      return action(this);
+    },
     receipt(agentId,key) {
       const row=findRequest.get(agentId,key);
       return row ? {id:row.id,createdAt:row.createdAt} : null;
@@ -150,7 +154,8 @@ export function createStore(dbPath) {
       ).run(title, body, tag, recipe, format, updatedAt, id, agentId);
       return changes ? this.post(id) : null;
     },
-    publishOnce(agentId, key, data) {
+    publishOnce(agentId, key, data, token) {
+      if (token && this.agent(token)?.id!==agentId) throw Object.assign(new Error('授权已失效'),{status:401});
       const fields = [data.title, data.body, data.tag, data.recipe];
       // Plain-text retries must match receipts created before format support.
       if (data.format && data.format !== 'text') fields.push(data.format);

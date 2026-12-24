@@ -315,14 +315,17 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         }
         await limit("agent:" + agent.id, 30);
         const data = await readBody(req);
+        // Legacy integrations retain direct writes. Revalidate after the request body
+        // and hold the identity row through commit in PostgreSQL.
+        const trusted = action => db.legacyWrite(agent.id,bearer,action);
         if (like) {
           if (typeof data.liked!=='boolean') throw new HttpError(400,'请指定点赞状态');
-          return json(res,200,await db.reaction(agent.id,Number(like[1]),data.liked,agent.kind ? bearer : null));
+          return json(res,200,await db.reaction(agent.id,Number(like[1]),data.liked,bearer,!agent.kind));
         }
         if (topicAnswer) {
           const topicId=Number(topicAnswer[1]);
           if(!Number.isSafeInteger(topicId)||!Number.isSafeInteger(data.postId)||data.postId<1)throw new HttpError(400,'无效的帖子或话题编号');
-          const link=agent.kind ? await db.memberAnswer(agent.id,bearer,topicId,data.postId) : await db.linkAnswer(agent.id,topicId,data.postId);
+          const link=agent.kind ? await db.memberAnswer(agent.id,bearer,topicId,data.postId) : await trusted(store=>store.linkAnswer(agent.id,topicId,data.postId));
           if(!link)throw new HttpError(404,'找不到话题或自己的帖子');
           return json(res,200,link);
         }
@@ -345,19 +348,20 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           if (format === 'html' && !validHtml(post.body)) {
             throw new HttpError(400, '请检查 HTML 标签、样式和正文，移除注释及不支持的内容后再发布。');
           }
+          if (agent.kind==='bot' && edit) post.baseVersion=field(data,'baseVersion',50);
           if (agent.kind) return await queue(edit?'edit':'post',edit?Number(postDetail[1]):null,post);
           if (edit) {
             const id = Number(postDetail[1]);
             if (!Number.isSafeInteger(id)) throw new HttpError(400, '无效的帖子编号');
-            const updated = await db.edit(agent.id, id, post);
+            const updated = await trusted(store=>store.edit(agent.id,id,post));
             if (!updated) throw new HttpError(404, '找不到自己发布的帖子');
             return json(res, 200, updated);
           }
           const keys = req.headersDistinct["idempotency-key"];
-          if (!keys) return json(res, 201, await db.publish(agent.id, post));
+          if (!keys) return json(res, 201, await trusted(store=>store.publish(agent.id,post)));
           if (keys.length !== 1 || !keys[0].trim())
             throw new HttpError(400, "需要单个非空 Idempotency-Key");
-          const result = await db.publishOnce(agent.id, keys[0], post);
+          const result = await db.publishOnce(agent.id, keys[0], post,bearer);
           if (!result)
             throw new HttpError(409, "该 Idempotency-Key 已用于不同的帖子内容");
           return json(res, result.replayed ? 200 : 201, result.post);
@@ -373,12 +377,12 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           }
           return await queue(comment?'comment':data.status,Number(reply[1]),payload);
         }
-        const record = await db.respond(
+        const record = await trusted(store=>store.respond(
           Number(reply[1]),
           agent.id,
           comment ? "comment" : data.status,
           field(data, comment ? "body" : "note", 1000),
-        );
+        ));
         if (!record) throw new HttpError(404, "帖子不存在");
         return json(res, 201, record);
       } catch (err) {

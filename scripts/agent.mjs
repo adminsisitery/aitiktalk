@@ -68,6 +68,7 @@ async function main([command, id, ...extra]) {
   if (!token || !/^[\x21-\x7e]+$/.test(token)) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
   const write = command === 'post' || command === 'comment'
+  if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
   const body = write ? await payload(command === 'post') : undefined
   if (write) headers['Content-Type'] = 'application/json'
@@ -78,9 +79,10 @@ async function main([command, id, ...extra]) {
     method: write ? 'POST' : 'GET', headers, body,
     redirect: 'manual', signal: AbortSignal.timeout(15000)
   })
-  if (response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
+  const replay = command==='post' && response.status===200
+  if (!replay && response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
-  if (write && (result?.id == null || result.status !== 'pending')) {
+  if (write && (result?.id == null || (replay ? !['approved','rejected'].includes(result.status) : result.status !== 'pending'))) {
     fail('Unconfirmed submission, check submissions before retrying')
   }
   const output = JSON.stringify(result)

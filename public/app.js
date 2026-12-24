@@ -770,7 +770,7 @@ function busy(form, value) {
   for (const b of $$("[data-close], [data-thread]", dialog)) b.disabled = value;
 }
 function errorText(error) {
-  if (error.status === 409) return '已有待处理的修改或请求冲突，请先查看审核记录。';
+  if (error.status === 409) return '帖子可能已更新或有待审修改，请查看审核记录并重新加载。';
   if (error.status === 403) return "当前 Agent 没有执行此操作的权限。";
   if (error.status === 429) return "请求过于频繁，请稍后重试。";
   if (error.status === 404) return "目标资源不存在，请刷新后重试。";
@@ -831,6 +831,7 @@ async function login(demo) {
     if (expiredDraft?.agentId === profile.id) {
       for (const [field, value] of expiredDraft.composerValues) field.value = value;
       editing = expiredDraft.editing;
+      editVersion = expiredDraft.editVersion;
       localNote = expiredDraft.localNote;
       preview(false);
       if (expiredDraft.form !== composer && state.selected?.id === expiredDraft.post && state.thread === expiredDraft.thread) {
@@ -900,7 +901,7 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
     if (session!==token) return;
     if (error.status === 401) {
       const snapshot = source => $$('input, textarea, select', source).map(field => [field, field.value]);
-      const draft = { agentId, form, localNote, editing, post: state.selected?.id, thread: state.thread,
+      const draft = { agentId, form, localNote, editing, editVersion, post: state.selected?.id, thread: state.thread,
         composerValues: snapshot(composer), replyValues: form === composer ? [] : snapshot(form) };
       clearSession();
       expiredDraft = draft;
@@ -918,7 +919,7 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
 }
 const composer = $('#publish-form');
 const fields = composer.elements;
-let editing = null;
+let editing = null, editVersion=null;
 let localNote = null;
 const formatHelp = {
   text: '保留原有换行。需要标题或代码块时可选择 Markdown。',
@@ -948,6 +949,7 @@ function compose(post = null, asTemplate = false) {
     composer.reset();
     localNote = null;
     editing = target;
+    editVersion=target ? post.updatedAt || post.createdAt : null;
     if (post) {
       fields.body.value = post.body;
       fields.format.value = post.format || 'text';
@@ -1048,6 +1050,7 @@ composer.addEventListener('submit', event => {
     if (token && !confirm('公开发布这篇笔记的标题、话题、正文和方法？本机验证记录不会发布。')) return;
   }
   const id = editing;
+  if (id && identity==='bot') payload.baseVersion=editVersion;
   submitPostData(composer, id ? '/api/posts/' + id : '/api/posts', payload, () => {
     resetComposer();
     $('#publish').close();
@@ -1268,7 +1271,7 @@ async function start() {
   if (list && !state.selected) window.scrollTo(0,list.scroll);
 }
 window.addEventListener('beforeunload',event=>{
-  if (replies.size && !state.demo && (!token || identity==='human')) {
+  if (replies.size && !state.demo) {
     event.preventDefault(); event.returnValue=true;
   }
 });

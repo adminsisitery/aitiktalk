@@ -55,6 +55,11 @@ async function insertPost(db, agentId, { title, body, tag, recipe, format = "tex
   return { id: rows[0].id, createdAt };
 }
 
+async function lockLegacy(client,id,token) {
+  const result=await client.query('SELECT id FROM agents WHERE id=$1 AND tokenhash=$2 FOR UPDATE',[id,digest(token)]);
+  if (!result.rowCount) throw Object.assign(new Error('授权已失效'),{status:401});
+}
+
 /** @param {import("pg").Pool} pool */
 export function createPgStore(pool) {
   // Read the page, full counts and bounded previews in one statement snapshot.
@@ -84,6 +89,20 @@ export function createPgStore(pool) {
 
   return {
     ...communityStore(pool,true),
+    async legacyWrite(id,token,action) {
+      const client=await pool.connect();
+      let discard=false;
+      try {
+        await client.query('BEGIN');
+        await lockLegacy(client,id,token);
+        const result=await action(createPgStore(client));
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        try { await client.query('ROLLBACK'); } catch { discard=true; }
+        throw error;
+      } finally { client.release(discard); }
+    },
     async close() {
       await pool.end();
     },
@@ -147,7 +166,7 @@ export function createPgStore(pool) {
       const row = await findRequest(pool, agentId, key);
       return row ? { id: row.id, createdAt: row.createdat } : null;
     },
-    async publishOnce(agentId, key, data) {
+    async publishOnce(agentId, key, data, token) {
       const fields = [data.title, data.body, data.tag, data.recipe];
       // Preserve fingerprints of plain-text receipts imported from SQLite.
       if (data.format && data.format !== "text") fields.push(data.format);
@@ -156,6 +175,7 @@ export function createPgStore(pool) {
       let discard = false;
       try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+        if (token) await lockLegacy(client,agentId,token);
         // Acquire the lock before taking the receipt query's snapshot. Hash
         // collisions only serialize unrelated keys, never identify a receipt.
         await client.query("SELECT pg_advisory_xact_lock($1::int, hashtext($2))", [agentId, key]);

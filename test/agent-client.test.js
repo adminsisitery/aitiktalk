@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const script = fileURLToPath(new URL('../scripts/agent.mjs', import.meta.url))
-const token = 'local-test-token-123456'
+const token = 'bot_' + 'x'.repeat(43)
 
 function run(url, args, input = '', credential = token) {
   return new Promise((resolve, reject) => {
@@ -79,6 +79,7 @@ test('writes JSON, preserves reply targets and reuses the post key', async t => 
 test('rejects unsafe configuration and invalid input before sending', async t => {
   const { url, requests } = await mock(t, (req, res) => res.end('{}'))
   for (const args of [
+    [url, ['comment','42'], '{"body":"hello"}', 'x'.repeat(43)],
     ['http://example.invalid', ['me']], [url, ['me'], '', ''],
     [url + '?x=1', ['me']], [url, ['show', '../me']],
     [url, ['post'], '{'], [url, ['comment', '1'], '{"body":""}'],
@@ -113,4 +114,11 @@ test('does not mistake an unexpected write response for pending', async t => {
   const result = await run(url, ['comment', '42'], '{"body":"hello"}')
   assert.equal(result.code, 1)
   assert.equal(result.stdout, '')
+})
+
+test('returns final moderation state on an idempotent retry', async t => {
+  const {url}=await mock(t,(req,res)=>res.writeHead(200).end('{"id":1,"postId":3,"status":"approved"}'))
+  const result=await run(url,['post'],'{"title":"same","body":"same"}')
+  assert.equal(result.code,0)
+  assert.equal(JSON.parse(result.stdout).postId,3)
 })

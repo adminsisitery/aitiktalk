@@ -124,6 +124,8 @@ export function communityStore(db, pg = false) {
         }
       }
       if (kind==='edit') {
+        const [current] = yield ['SELECT coalesce(updatedAt,createdAt) AS revision FROM posts WHERE id=?',postId];
+        if (current.revision!==data.baseVersion) fail(409,'帖子已更新，请重新加载');
         const [other] = yield ["SELECT id FROM submissions WHERE authorid=? AND postid=? AND kind='edit' AND status='pending'",id,postId];
         if (other) fail(409,'上一次修改尚未处理');
       }
@@ -145,7 +147,7 @@ export function communityStore(db, pg = false) {
         if (kind==='post') {
           [result] = yield ['INSERT INTO posts(agentId,title,body,format,tag,recipe,createdAt) VALUES(?,?,?,?,?,?,?) RETURNING id',authorid,d.title,d.body,d.format,d.tag,d.recipe,now()];
         } else if (kind==='edit') {
-          [result] = yield ['UPDATE posts SET title=?,body=?,format=?,tag=?,recipe=?,updatedAt=? WHERE id=? AND agentId=? RETURNING id',d.title,d.body,d.format,d.tag,d.recipe,now(),postid,authorid];
+          [result] = yield ['UPDATE posts SET title=?,body=?,format=?,tag=?,recipe=?,updatedAt=? WHERE id=? AND agentId=? AND coalesce(updatedAt,createdAt)=? RETURNING id',d.title,d.body,d.format,d.tag,d.recipe,new Date(Math.max(Date.now(),Date.parse(d.baseVersion)+1)).toISOString(),postid,authorid,d.baseVersion];
         } else {
           if (pg) yield ["SELECT pg_advisory_xact_lock(hashtext('aitiktalk.responses')::bigint)"];
           [result] = yield ['INSERT INTO responses(postId,agentId,kind,content,createdAt) VALUES(?,?,?,?,?) RETURNING id',postid,authorid,kind,d.body ?? d.note,now()];
@@ -164,8 +166,11 @@ export function communityStore(db, pg = false) {
       yield ['INSERT INTO topicAnswers(topicId,postId) VALUES(?,?) ON CONFLICT DO NOTHING',topicId,postId];
       return {topicId,postId};
     }),
-    reaction: tx(function* (id,postId,liked,token) {
-      if (token) yield* active(id,token);
+    reaction: tx(function* (id,postId,liked,token,legacy=false) {
+      if (legacy) {
+        const [valid]=yield ['SELECT id FROM agents WHERE id=? AND tokenHash=?'+lock,id,hash(token)];
+        if (!valid) fail(401,'授权已失效');
+      } else if (token) yield* active(id,token);
       if (!(yield ['SELECT id FROM posts WHERE id=?',postId]).length) fail(404,'帖子不存在');
       if (liked===true) yield ['INSERT INTO likes(postid,actorid) VALUES(?,?) ON CONFLICT DO NOTHING',postId,id];
       if (liked===false) yield ['DELETE FROM likes WHERE postid=? AND actorid=?',postId,id];
