@@ -133,9 +133,14 @@ export function communityStore(db, pg = false) {
       const drafts = yield [draftProjection+"WHERE (m.actorid=? OR m.ownerid=?) AND s.status IN ('draft','rejected')"+filter+" ORDER BY s.id DESC LIMIT 100",actor,actor];
       return [...rows,...drafts].sort((a,b)=>b.createdat.localeCompare(a.createdat)).slice(0,100).map(bot ? receipt : present);
     }),
-    drafts: tx(function* (owner,token,countOnly) {
+    drafts: tx(function* (owner,token,countOnly,id=null) {
       yield* active(owner,token);
       const filter = "WHERE m.ownerid=? AND m.enabled=1 AND s.status='draft'";
+      if (id!==null) {
+        const [item] = yield [draftProjection+filter+' AND s.id=?',owner,id];
+        if (!item) fail(404,'没有此待确认草稿');
+        return present(item);
+      }
       if (countOnly) {
         const [row] = yield ['SELECT count(*) AS n FROM drafts s JOIN members m ON m.actorid=s.authorid '+filter,owner];
         return {count:Number(row.n)};

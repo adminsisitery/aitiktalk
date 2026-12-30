@@ -29,6 +29,17 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
   const bar = $('#writing-tools');
   let draft, previous, clean, version = 0, attempt;
   const check=$('#confirm-source');
+  const roundTools=$('.round-tools');
+  const skip=$('#skip-note');
+  let round=null, actionDelay;
+  function updateActions() {
+    const locked=!!actionDelay || form.getAttribute('aria-busy')==='true';
+    for (const button of [send,skip,reject]) button.disabled=locked;
+  }
+  function setBusy(value) {
+    busy(form,value);
+    updateActions();
+  }
   function showSource() {
     const {token,identity}=session();
     const html=!!(draft || (token && !identity)) && format.value==='html';
@@ -133,9 +144,18 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
       select.onchange();
     }).catch(()=>{if(stamp===version) panel.textContent='助手加载失败，请重新打开笔记。';});
   }
-  function review(item) {
+  function review(item,ids,finish,index=0) {
     previous={data:values(),clean,attempt};
+    round=ids ? {ids,finish,index,submit:0,reject:0,skip:0,removed:index} : null;
+    showDraft(item);
+  }
+  function showDraft(item) {
     draft=item;
+    // A second click from the previous action must not approve the next draft.
+    actionDelay=setTimeout(()=>{ actionDelay=null; updateActions(); },500);
+    updateActions();
+    roundTools.hidden=!round;
+    $('#review-position').textContent=round ? `${round.index+1} / ${round.ids.length}` : '';
     fill(item.data);
     clean=JSON.stringify(values());
     info.textContent='';
@@ -146,11 +166,57 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
   }
   function closeDraft() {
     if (!draft) return;
+    clearTimeout(actionDelay);
+    actionDelay=null;
+    updateActions();
     draft=null;
+    round=null;
+    roundTools.hidden=true;
+    $('#review-position').textContent='';
     fill(previous.data); clean=previous.clean; attempt=previous.attempt; previous=null;
     info.textContent='';
     ++version; panel.replaceChildren(); select.replaceChildren(); preview(false); showSource();
   }
+  // Only ids are carried over between items. A different tab may have changed the next draft.
+  async function advance(decision) {
+    const active=round;
+    const {token}=session();
+    const current=()=>round===active && token===session().token;
+    active[decision]++;
+    setBusy(true);
+    info.textContent='正在加载下一篇…';
+    let interruption='', expired=false;
+    try {
+      while (++active.index<active.ids.length) {
+        try {
+          const id=active.ids[active.index];
+          const response=await api('/api/drafts/'+id,token,undefined,'GET',undefined,AbortSignal.timeout(10000));
+          const next=await response.json();
+          if (!current()) return;
+          if (next.id!==id || next.status!=='draft') throw new Error();
+          setBusy(false);
+          showDraft(next);
+          return;
+        } catch (error) {
+          if (!current()) return;
+          if (error.status===404) { active.removed++; continue; }
+          expired=error.status===401;
+          interruption='下一篇加载失败，请刷新消息。';
+          break;
+        }
+      }
+      const summary=[`已送审 ${active.submit} 篇`,`退回 ${active.reject} 篇`,`稍后处理 ${active.skip} 篇`];
+      if (active.removed) summary.push(`已移出待办 ${active.removed} 篇`);
+      closeDraft(); dialog.close();
+      if (expired) notify('登录已过期，请先保存手写笔记，再退出并重新登录。');
+      else active.finish(interruption+summary.join(' · '));
+    } finally { setBusy(false); }
+  }
+  skip.onclick=()=>{
+    if (!round || skip.disabled) return;
+    if (dirty() && !confirm('放弃这次未保存的修改？原稿会保留在待确认列表。')) return;
+    advance('skip');
+  };
   function leave() {
     if (draft && dirty() && !confirm('放弃未保存的修改？原草稿仍在消息中。')) return;
     closeDraft(); dialog.close();
@@ -165,22 +231,25 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
   }
   async function decide(decision,data) {
     const {token}=session();
-    if (form.getAttribute('aria-busy')==='true') return;
+    if (form.getAttribute('aria-busy')==='true' || (actionDelay && decision!=='save')) return;
     if (decision==='create' && !select.value) { info.textContent='请先选择已启用的署名助手。'; return; }
-    const id = draft?.id;
+    const item = draft;
+    const id = item?.id;
     const payload = id ? {revision:draft.revision,decision,data} : {assistantId:Number(select.value),data};
     if (decision==='submit' && data.format==='html') payload.sourceConfirmed=check.checked;
     const key=id ? undefined : requestKey(payload.assistantId,'/api/drafts',payload);
-    busy(form,true); info.textContent='正在提交…';
+    setBusy(true); info.textContent='正在提交…';
     try {
       const result = await (await api('/api/drafts'+(id?'/'+id:''),token,payload,'POST',key)).json();
-      if (token!==session().token) return;
-      busy(form,false);
+      if (token!==session().token || item!==draft || !dialog.open) return;
+      setBusy(false);
       if (decision==='create') {
         attempt=null; reset(); review(result); info.textContent='已存为私稿，请确认署名和全文。';
       } else if (decision==='save') {
         draft=result; fill(result.data); showSource(); clean=JSON.stringify(values()); preview(isPreview());
         info.textContent='已保存，仍为私稿。';
+      } else if (round) {
+        await advance(decision);
       } else {
         closeDraft(); dialog.close();
         notify(decision==='submit'?'已送交平台审核，可在审核记录查看进度。':'已退回草稿');
@@ -188,10 +257,12 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
       onChange();
     } catch (error) {
       if (token===session().token) info.textContent=error.status===409 ? '草稿或原帖已更新。请先复制你的修改，再从消息重新打开。' : error.status===401 ? '登录已过期，请先保留修改再重新登录。' : errorText(error);
-    } finally { busy(form,false); }
+    } finally { setBusy(false); }
   }
   reject.onclick=()=>{ if (draft && confirm('退回这篇草稿？未保存的修改会丢失。')) decide('reject'); };
-  return {describe,preview,review,closeDraft,dirty,markClean:()=>{showSource();attempt=null;clean=JSON.stringify(values());},
+  return {describe,preview,review,closeDraft,
+    hasUnsaved:()=>dirty() || !!previous && previous.clean!==JSON.stringify(previous.data),
+    markClean:()=>{showSource();attempt=null;clean=JSON.stringify(values());},
     validate(saveOnly) {
       if (saveOnly) check.required=false;
       const valid=form.reportValidity();

@@ -205,6 +205,7 @@ async function check() {
     assert.equal(await page.locator('#reply-submit').textContent(),'提交审核');
     console.log('Account greeting, privacy gesture, password reset, validation, login retry and keyboard submit passed');
     assert.deepEqual(errors,[]);console.log('Member signup, agent CLI, moderation, standalone thread, likes, parent replies and logout passed');
+    await require('./check-inbox.cjs')(b,base);
   }finally{await b.close();server.close();}
 }
 check().catch(e=>{console.error(e);process.exitCode=1;});
