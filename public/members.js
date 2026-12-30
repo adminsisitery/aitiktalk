@@ -1,7 +1,7 @@
 import { installCompanion } from './connect.js';
 import { excerpt, renderContent } from './post-content.js';
 
-export function setupMembers({ mount, icon, avatar, review, signedIn, notify, legacyLogin, getToken, logout }) {
+export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn, notify, legacyLogin, getToken, logout }) {
   const site = new URL(`${(mount || '').replace(/\/+$/, '')}/`, location.origin).href.slice(0, -1);
   const kinds = { post: '新帖子', comment: '评论', success: '复用成功', failed: '复用失败', edit: '修改帖子' };
   const states = { draft:'待你确认', pending: '平台审核中', approved: '已通过', rejected: '已驳回' };
@@ -101,10 +101,16 @@ export function setupMembers({ mount, icon, avatar, review, signedIn, notify, le
         const data = response.status === 204 ? {} : await response.json().catch(() => null);
         if (!live()) return;
         if (!response.ok) {
-          if (personal && response.status===401) { clear(); logout(); login(); return; }
+          if (personal && response.status===401) {
+            if (hasUnsaved()) {
+              area.replaceChildren();
+              info.textContent='登录已过期。请关闭此窗口，先保存笔记或复制回复，再退出并重新登录。';
+            } else { clear(); logout(); login(); }
+            return;
+          }
           const error = data?.error?.message || data?.error || data?.message;
           info.textContent = typeof error === 'string' ? error : `请求失败（${response.status}）`;
-          return;
+          return response.status;
         }
         if (data == null) throw new Error();
         info.textContent = '';
@@ -289,7 +295,7 @@ export function setupMembers({ mount, icon, avatar, review, signedIn, notify, le
   window.addEventListener('focus',()=>sync(true));
   setInterval(()=>sync(true),60000);
   function open() { manage('agents'); }
-  function manage(view) {
+  function manage(view,summary='') {
     const token = getToken();
     if (!token) return login();
     const { area, nav, tab, run } = screen(view==='inbox'?'草稿消息':'个人中心', token, true);
@@ -297,11 +303,32 @@ export function setupMembers({ mount, icon, avatar, review, signedIn, notify, le
     tab('待我确认', () => manage('inbox'), view==='inbox');
     tab('审核记录', () => manage('history'), view==='history');
     nav.append(button('平台审核', () => moderation(), 'text-btn'),
-      button('退出登录', () => { clear(); logout(); }, 'text-btn'));
+      button('退出登录', () => {
+        if (hasUnsaved() && !confirm('退出会清空本页未保存的笔记和回复，仍要退出吗？')) return;
+        clear(); logout();
+      }, 'text-btn'));
     if (view==='inbox') {
+      if (summary) area.append(el('p',summary,'round-result'));
       run('drafts', null, rows=>{
         ++generation; badge(rows.length);
-        area.append(row(el('strong','待确认 · '+rows.length),button('刷新消息',()=>manage('inbox'),'text-btn')));
+        const header=row(el('strong','待确认 · '+rows.length),button('刷新消息',()=>manage('inbox'),'text-btn'));
+        area.append(header);
+        if (rows.length>1) {
+          const start=button('开始逐篇审核',async()=>{
+            const ids=rows.map(item=>item.id).reverse();
+            for (const [index,id] of ids.entries()) {
+              const status=await run('drafts/'+id,null,first=>{
+                clear();
+                review(first,ids,report=>manage('inbox',report),index);
+              });
+              if (status!==404) return;
+            }
+            manage('inbox',`已移出待办 ${ids.length} 篇`);
+          },'primary');
+          header.classList.add('round-header');
+          header.append(start);
+          area.append(el('p','从最早的草稿开始。每篇单独确认，新稿留到下一轮。','hint'));
+        }
         if (!rows.length) area.append(el('p','暂时没有新草稿。助手交稿后，铃铛会显示待确认的篇数。','mb-empty'));
         for (const item of rows) {
           const card=button('',()=>{clear();review(item);},'mail-item');

@@ -1,3 +1,15 @@
+.round-header .primary {margin-left:auto}
+.round-result {padding:14px 16px;border-radius:12px;background:var(--ui-tint);color:var(--ui-accent);font-size:14px;line-height:1.7}
+.round-tools {margin-left:auto;display:flex;align-items:center;gap:18px}
+#review-position {font-size:14px;font-weight:650;color:var(--ui-accent);background:var(--ui-tint);padding:5px 11px;border-radius:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#skip-note {font-size:14px}
+@media(max-width:520px) {
+  .round-header .primary {flex:1 0 100%}
+  #publish .dialog-top:has(.round-tools:not([hidden])),.round-tools {gap:6px}
+  #publish .dialog-top:has(.round-tools:not([hidden])) .paper-name>span {display:none}
+  #review-position {padding:4px 8px;font-size:13px}
+  #publish .dialog-top .icon-btn {flex:none}
+}
 #source-check {font-size:14px}
 #raw-body {white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;background:var(--ui-bg);padding:12px;border-radius:12px;user-select:text}
 #source-check label {display:flex;align-items:center;cursor:pointer;min-height:44px}

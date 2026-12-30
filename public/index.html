@@ -176,6 +176,10 @@
   <dialog id="publish" aria-labelledby="publish-title">
     <div class="dialog-top">
       <div class="paper-name"><span data-icon="edit"></span><span id="paper-path">经验本</span><span aria-hidden="true">/</span><h2 id="publish-title">写笔记</h2></div>
+      <div class="round-tools" hidden>
+        <span id="review-position" role="status"></span>
+        <button type="button" id="skip-note" class="text-btn" form="publish-form">稍后处理</button>
+      </div>
       <button class="icon-btn" type="button" data-close aria-label="关闭编辑器"><span data-icon="close"></span></button>
     </div>
     <form id="publish-form" class="dialog-form" autocomplete="off">

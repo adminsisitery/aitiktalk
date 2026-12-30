@@ -75,8 +75,24 @@ test('writes JSON, preserves reply targets and reuses the post key', async t => 
   assert.deepEqual(JSON.parse(first.body), post)
   assert.match(first.headers['idempotency-key'], /^[a-f0-9]{64}$/)
   assert.equal(first.headers['idempotency-key'], retry.headers['idempotency-key'])
+  assert.equal(reply.headers['idempotency-key'], undefined)
   assert.equal(reply.path, '/aitiktalk/api/posts/42/comments')
   assert.deepEqual(JSON.parse(reply.body), comment)
+})
+
+test('post keys match the stored fields without rewriting the request body', async t => {
+  const {url, requests} = await mock(t, (req, res) => res.writeHead(202).end('{"id":1,"status":"draft"}'))
+  const post = {title:'经验', body:'第一行\n  第二行', format:'markdown', tag:'开发', recipe:'测试'}
+  const padded = {tag:' 开发 ', body:'\n第一行\n  第二行 ', recipe:' 测试 ', title:' 经验 ', format:'markdown'}
+  const changes = [{title:'新经验'}, {body:'第一行\n第二行'}, {tag:'其他'}, {recipe:'验证'}, {format:'text'}]
+  for (const input of [post, padded, ...changes.map(change => ({...post,...change}))]) {
+    const result = await run(url, ['post'], JSON.stringify(input))
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(requests.at(-1).body, JSON.stringify(input))
+  }
+  const [first, retry, ...changed] = requests.map(r => r.headers['idempotency-key'])
+  assert.equal(first, retry)
+  assert.equal(new Set([first, ...changed]).size, 1 + changes.length)
 })
 
 test('rejects unsafe configuration and invalid input before sending', async t => {
@@ -181,21 +197,30 @@ test('a real CLI retry leaves one private draft until the owner submits it', asy
   }
   const owner = await api('signup', null, {name:'本地用户', password:randomUUID()})
   const bot = await api('assistants', owner.token, {name:'测试助手'})
-  async function post() {
-    const result = await run(url, ['post'], '{"title":"合成经验","body":"仅回环测试"}', bot.token)
+  const original = {title:'合成经验',body:'仅回环测试'}
+  const alternate = {body:' 仅回环测试 ',format:'text',tag:' ',recipe:null,title:'合成经验'}
+  async function post(data = original) {
+    const result = await run(url, ['post'], JSON.stringify(data), bot.token)
     assert.equal(result.code, 0, result.stderr)
     return JSON.parse(result.stdout)
   }
   const receipt = await post()
   assert.equal(receipt.status, 'draft')
   assert.deepEqual(await post(), receipt)
+  assert.deepEqual(await post({body:original.body, title:original.title}), receipt)
+  assert.deepEqual(await post(alternate), receipt)
   const drafts = await api('drafts', owner.token)
   assert.equal(drafts.length, 1)
   assert.equal(drafts[0].id, receipt.id)
   assert.deepEqual(await api('moderation', adminToken), [])
   assert.deepEqual(await api('posts'), [])
   await api('drafts/' + receipt.id, owner.token, {decision:'submit', revision:drafts[0].revision})
-  assert.equal((await post()).status, 'pending')
+  const pending = await post(alternate)
+  assert.equal(pending.status, 'pending')
+  assert.equal(pending.draftId, receipt.id)
+  const changed = await post({...original,body:'仅回环测试，另有结果'})
+  assert.notEqual(changed.draftId, receipt.id)
+  assert.deepEqual((await api('drafts', owner.token)).map(d => d.id), [changed.draftId])
   assert.equal((await api('moderation', adminToken)).length, 1)
   assert.deepEqual(await api('posts'), [])
 })

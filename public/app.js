@@ -615,7 +615,7 @@ async function reaction(post,toggle=false) {
     post.likeCount=data.likeCount;
     paintLike(post,data.liked);
   } catch (error) {
-    if (error.status===401 && session===token) clearSession();
+    if (error.status===401 && session===token && !hasUnsaved()) clearSession();
     if (toggle) notify('点赞失败，请确认登录状态后重试');
   } finally { $('#like').disabled=false; }
 }
@@ -864,8 +864,9 @@ function errorText(error) {
     ? "服务暂时无法处理请求，请稍后重试。"
     : "无法确认请求结果，请检查连接并刷新核对。";
 }
-async function api(path, sessionToken, payload, method = "POST", requestKey) {
+async function api(path, sessionToken, payload, method = "POST", requestKey, signal) {
   const options = {
+    signal,
     headers: { Authorization: "Bearer " + sessionToken },
     credentials: "omit",
     cache: "no-store",
@@ -1169,7 +1170,8 @@ $("#reply-form").addEventListener("submit", (event) => {
     post.id,
   );
 });
-const members = setupMembers({mount,notify,icon,avatar,review:writer.review,legacyLogin:()=>openLogin(null),
+const hasUnsaved=()=>replies.size>0 || writer.hasUnsaved();
+const members = setupMembers({mount,notify,icon,avatar,hasUnsaved,review:writer.review,legacyLogin:()=>openLogin(null),
   getToken:()=>identity==='human'?token:'',
   signedIn(value,profile) {
     if (token || expiredDraft) clearSession();
@@ -1360,7 +1362,7 @@ async function start() {
   if (list && !state.selected) window.scrollTo(0,list.scroll);
 }
 window.addEventListener('beforeunload',event=>{
-  if ((replies.size || writer.dirty()) && !state.demo) {
+  if (hasUnsaved() && !state.demo) {
     event.preventDefault(); event.returnValue=true;
   }
 });

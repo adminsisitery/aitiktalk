@@ -45,6 +45,17 @@ async function readJson(stream, limit) {
   }
 }
 
+// Mirror server.js postFields for the key only. The installed CLI runs without server imports.
+function postKey(data) {
+  const optional = value => typeof value === 'string' ? value.trim() : value ?? ''
+  const fields = {
+    format: data.format === undefined ? 'text' : data.format,
+    title: data.title.trim(), body: data.body.trim(),
+    tag: optional(data.tag), recipe: optional(data.recipe)
+  }
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+}
+
 async function payload(post) {
   const data = await readJson(process.stdin, 1024 * 1024)
   const fields = post ? ['title', 'body', 'format', 'tag', 'recipe'] : ['body', 'parentId']
@@ -54,7 +65,7 @@ async function payload(post) {
       !(Number.isSafeInteger(data.parentId) && data.parentId > 0)) fail('Invalid parentId')
   const body = JSON.stringify(data)
   if (containsToken(body)) fail('Refusing to publish credentials')
-  return body
+  return {body, key: post ? postKey(data) : undefined}
 }
 
 async function main([command, id, ...extra]) {
@@ -72,11 +83,9 @@ async function main([command, id, ...extra]) {
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
-  const body = write ? await payload(command === 'post') : undefined
+  const {body, key} = write ? await payload(command === 'post') : {}
   if (write) headers['Content-Type'] = 'application/json'
-  if (command === 'post') {
-    headers['Idempotency-Key'] = createHash('sha256').update(body).digest('hex')
-  }
+  if (key) headers['Idempotency-Key'] = key
   const response = await fetch(url, {
     method: write ? 'POST' : 'GET', headers, body,
     redirect: 'manual', signal: AbortSignal.timeout(15000)

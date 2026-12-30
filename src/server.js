@@ -303,7 +303,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const like = ['GET','POST'].includes(method) && /^\/api\/posts\/([1-9]\d*)\/like$/.exec(route);
         const inbox = route==='/api/drafts' && ['GET','POST'].includes(method);
         const count = method==='GET' && route==='/api/drafts/count';
-        const draft = method==='POST' && /^[/]api[/]drafts[/]([1-9]\d*)$/.exec(route);
+        const draft = ['GET','POST'].includes(method) && /^[/]api[/]drafts[/]([1-9]\d*)$/.exec(route);
         const history = method==='GET' && route==='/api/submissions';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
@@ -317,7 +317,9 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         if (history) return json(res,200,await db.history(agent.id,agent.kind==='bot'));
         if (inbox || count || draft) {
           if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
-          if (method==='GET') return json(res,200,await db.drafts(agent.id,bearer,count));
+          const draftId = draft ? Number(draft[1]) : null;
+          if (draft && (!Number.isSafeInteger(draftId) || draftId>2147483647)) throw new HttpError(404,'没有此待确认草稿');
+          if (method==='GET') return json(res,200,await db.drafts(agent.id,bearer,count,draftId));
           await limit('draft:'+agent.id,60);
           const body=await readBody(req);
           if (inbox) {
@@ -329,7 +331,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           const {revision,decision}=body;
           if (!Number.isSafeInteger(revision) || revision<1 || !['save','submit','reject'].includes(decision)) throw new HttpError(400,'无效的版本或决定');
           const data = decision==='reject' || (decision==='submit' && body.data===undefined) ? null : postFields(body.data);
-          return json(res,200,await db.reviewDraft(agent.id,bearer,Number(draft[1]),decision,revision,data,decision==='reject' ? field(body,'reason',300,true) : '',body.sourceConfirmed));
+          return json(res,200,await db.reviewDraft(agent.id,bearer,draftId,decision,revision,data,decision==='reject' ? field(body,'reason',300,true) : '',body.sourceConfirmed));
         }
         if (account || change) {
           if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
