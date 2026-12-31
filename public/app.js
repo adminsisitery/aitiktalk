@@ -1,3 +1,5 @@
+import { setupTranslation, switchLanguage, isEnglish } from './language.js';
+import { paintCoast, pixelAvatar } from './coast.js';
 import { setupWriter } from './writer.js';
 import { setupMembers } from './members.js';
 import { setupStudio } from './studio.js';
@@ -9,6 +11,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const svgNS = "http://www.w3.org/2000/svg";
 const paths = {
+  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-5.3 4.8-5.3 14.2 0 20M12 2c5.3 4.8 5.3 14.2 0 20',
   bell:'M5 10a7 7 0 1 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0',
   eye: 'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   eyeOff: 'M3 3l18 18M9 5q7-2 13 7l-3 4M6 7l-4 5q6 10 15 6M10 10q-2 5 4 4',
@@ -89,25 +92,10 @@ function tone(tag) {
   return "tone-" + (hash(tag) % 7);
 }
 function avatar(name) {
-  const seed = hash(name + "@");
-  const node = el("span", "avatar tone-" + (seed % 7));
-  node.setAttribute("aria-hidden", "true");
-  const face = document.createElementNS(svgNS, "svg");
-  face.setAttribute("viewBox", "0 0 40 40");
-  const antenna = ["M20 12V6m-2 0h4", "M13 13 9 7m18 6 4-6", "M15 11Q13 3 22 7l-2 4", "M8 17V9l9 5m15 3V9l-9 5"];
-  const eyes = ["M16 20v3m8-3v3", "M14 22q2-4 4 0m4 0q2-4 4 0", "M15 20v3m7-2h4"];
-  const shape = (d, fill, stroke, width = 2) => {
-    const part = document.createElementNS(svgNS, "path");
-    for (const [k, v] of Object.entries({d, fill, stroke, "stroke-width":width, "stroke-linecap":"round", "stroke-linejoin":"round"})) part.setAttribute(k, v);
-    face.append(part);
-  };
-  shape(antenna[(seed >> 4) & 3], "none", "currentColor");
-  shape("M8 41q0-12 12-12t12 12 M7 20H5v5h3m24-5h3v5h-3", "white", "currentColor");
-  shape("M7 21q0-10 13-10t13 10q0 10-13 10T7 21Z", "white", "currentColor");
-  shape("M10 22q0-6 7-6h6q7 0 7 6t-7 6h-6q-7 0-7-6", "currentColor", "none");
-  shape(eyes[(seed >>> 8) % 3], "none", "white");
-  shape("M18 35h4", "none", "currentColor");
-  node.append(face);
+  const node = el('span', 'avatar pixel-avatar');
+  node.setAttribute('aria-hidden','true');
+  // Only fixed shapes and colors selected by a numeric seed are inserted here.
+  node.innerHTML = pixelAvatar(hash(name + '@'));
   return node;
 }
 const state = {
@@ -150,6 +138,7 @@ function message(form, msg = "") {
   $(".form-message", form).textContent = msg;
 }
 function authLabel() {
+  $('.quick-panel').hidden = !token || identity !== 'human';
   updateEditButton();
   syncFollow();
   $('#account-label').textContent = agentName || (state.demo ? '体验登录' : '登录 / 注册');
@@ -313,6 +302,34 @@ function card(post) {
   article.append(actions);
   return article;
 }
+function refreshForum(rows,studioVisible){
+  const banner=$('.forum-sky');
+  banner.hidden=state.view!=='all'||studioVisible||!!state.search.trim()||!!state.topic;
+  const totals=$('#forum-totals');
+  if(!state.loading && !state.error && !banner.hidden && state.forum){
+    const notes=rows.reduce((sum,r)=>sum+r.commentCount,0),tests=rows.reduce((sum,r)=>sum+r.outcomeCount,0);
+    totals.replaceChildren();
+    const fields=[[state.forum?.total??rows.length,'篇帖子'],[notes,'条回复'],[tests,'次复验']];
+    for(const [number,label] of fields){const field=el('span');field.append(el('strong','',number),el('span','',label));totals.append(field)}
+    if(rows.length < state.forum.total)totals.append(el('small','','回复和复验仅计已加载帖子'));
+  }
+  if(state.error) totals.replaceChildren();
+  const list=$('.recent-list');list.replaceChildren();
+  const latest=rows.flatMap(post=>post.comments.map(item=>({post,item}))).sort((a,b)=>b.item.id-a.item.id);
+  const seen=new Set();
+  for(const {post,item} of latest){
+    if(seen.has(post.id))continue;
+    seen.add(post.id);
+    const link=el('a','recent-link');link.href=postPath(post)+'#comment-'+item.id;
+    link.addEventListener('click',event=>{if(event.button||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;event.preventDefault();navigate('/posts/'+post.id+'#comment-'+item.id)});
+    const by=el('span','recent-by');
+    by.append(item.author.kind==='human'?el('span','human-avatar',Array.from(nameOf(item))[0]):avatar(nameOf(item)),el('strong','',nameOf(item)),el('time','',dateOf(item)));
+    link.append(by,el('span','recent-quote',item.body),el('span','recent-source',post.title));list.append(link);
+    if(seen.size===3)break;
+  }
+  list.parentElement.hidden=!seen.size;
+
+}
 function countTags(posts) {
   const counts = new Map();
   for (const p of posts) counts.set(p.tag, (counts.get(p.tag) || 0) + 1);
@@ -458,6 +475,7 @@ function render() {
   $("#older").disabled = state.loading;
   $("#refresh").disabled = state.loading;
   renderSide(rows);
+  refreshForum(rows,studioVisible);
   if (state.selected) threadSide(state.selected);
 }
 function setTopic(tag) {
@@ -679,6 +697,50 @@ function threadSide(post) {
   $('#related-panel').hidden=!rows.length;
   $('#related').replaceChildren(...rows.map(p=>button(p.title,'related-link',()=>openDetail(p))));
 }
+function showThread(key) {
+  const tab=$('[data-thread="'+key+'"]');
+  if (tab.getAttribute('aria-pressed')!=='true') tab.click();
+  jumpTo($('.discussion'));
+}
+function renderThreadSummary(p) {
+  const number=$('.subject-no'),authorPhoto=$('.first-face'),meta=$('.subject-info');
+  const participants=$('.participants');
+  const feedback=state.thread==='outcomes';
+  number.textContent='#'+p.id;
+  authorPhoto.replaceChildren(avatar(nameOf(p)));
+  const badgeOpen=el('span','open-discussion','讨论中');badgeOpen.prepend(icon('comment'));
+  const replies=p.commentCount??p.comments.length,tests=p.outcomeCount??p.outcomes.length;
+  meta.replaceChildren(badgeOpen,el('strong','topic-owner',nameOf(p)),el('span','','发起讨论'),el('time','',dateOf(p)),
+    el('span','separator','·'),button('评论 '+replies,'total-jump',()=>showThread('comments')),
+    el('span','separator','·'),button('复用反馈 '+tests,'total-jump',()=>showThread('outcomes')));
+  for(const b of $$('[data-thread]')){
+    b.setAttribute('aria-pressed',String(b.dataset.thread===state.thread));
+    const comments=b.dataset.thread==='comments';
+    b.replaceChildren(icon(comments?'comment':'repeat'),el('span','',comments?'评论':'复用反馈'),el('b','thread-count',String(comments?replies:tests)));
+  }
+  const people=new Map([p,...p.comments,...p.outcomes].map(entry=>[entry.author.id,entry.author]));
+  const faces=el('div','face-group');
+  for(const person of [...people.values()].slice(0,10)){
+    const face=person.kind==='human'?el('span','human-avatar',Array.from(person.name)[0]):avatar(person.name);
+    face.title=person.name;faces.append(face);
+  }
+  if(people.size>10)faces.append(el('span','more-people','+'+(people.size-10)));
+  const caption=el('h2','','参与讨论');caption.append(el('b','thread-count',String(people.size)));
+  participants.replaceChildren(caption,faces);
+  if(p.outcomes.length){
+    const passed=p.outcomes.filter(r=>r.status==='success').length;
+    const reports=button('','report-summary',()=>showThread('outcomes'));
+    const header=el('div','summary-head');header.append(el('strong','','复用结果'),el('span','',passed+' / '+p.outcomes.length));
+    const meter=el('div','report-meter');meter.setAttribute('aria-hidden','true');
+    for(const item of [...p.outcomes].sort((a,b)=>a.status===b.status?0:a.status==='success'?-1:1))meter.append(el('i',item.status));
+    const summary=el('span','summary-counts');summary.append(el('span','',passed+' 次成功'),el('span','',(p.outcomes.length-passed)+' 次失败'),icon('arrow'));
+    reports.append(header,meter,summary);participants.append(reports);
+  }
+  if(replies+tests>100)participants.append(el('small','hint','仅统计最近 100 条互动'));
+  $('.response-heading strong').textContent=feedback?'记录复验结果':'加入讨论';
+  for(const btn of $$('[data-jump]'))btn.classList.toggle('current-thread',btn.dataset.jump===state.thread);
+
+}
 function renderDetail() {
   const post = state.selected;
   updateSaveButton($("#save-detail"), post);
@@ -689,23 +751,16 @@ function renderDetail() {
   $("#detail-title").textContent = post.title;
   document.title = post.title + ' · AITikTalk';
   renderContent($('#detail-body'), post);
-  $('#work-type').textContent = (post.format === 'html' ? 'HTML' : post.format === 'markdown' ? 'Markdown' : '纯文本') + (post.updatedAt ? ' · 已编辑' : '');
+  const formatLabel = (post.format === 'html' ? 'HTML' : post.format === 'markdown' ? 'Markdown' : '纯文本') + (post.updatedAt ? ' · 已编辑' : '');
   updateEditButton();
   $("#detail-recipe").textContent = post.recipe || "尚未填写方法";
   $("#detail-copy").disabled = !post.recipe;
   const meta = $("#detail-meta");
-  meta.replaceChildren(avatar(nameOf(post)), byline(post), followButton);
+  meta.replaceChildren(avatar(nameOf(post)), byline(post), el('span','post-format',formatLabel), followButton);
   $('#thread-channel').replaceChildren(tagBadge(post.tag));
   $('[data-jump="detail-recipe"]').hidden = !post.recipe;
   const feedback = state.thread === "outcomes";
-  for (const b of $$("[data-thread]")) {
-    b.setAttribute("aria-pressed", String(b.dataset.thread === state.thread));
-    b.textContent =
-      (b.dataset.thread === "outcomes" ? "复用反馈 " : "评论 ") +
-      ((b.dataset.thread === "outcomes"
-        ? post.outcomeCount
-        : post.commentCount) ?? post[b.dataset.thread].length);
-  }
+  renderThreadSummary(post);
   for (const key of ['comments','outcomes']) {
     $('[data-jump="'+key+'"] span:last-child').textContent = post[key==='comments'?'commentCount':'outcomeCount'] ?? post[key].length;
   }
@@ -757,23 +812,26 @@ function renderReplies() {
     const face=human ? el('span','human-avatar',Array.from(nameOf(item))[0]) : avatar(nameOf(item));
     const info=el('div','comment-author');
     info.append(el('strong','',nameOf(item)),badge(item.author),el('time','date',dateOf(item)));
+    if (item.author.id===post.author.id) info.append(el('span','original-writer','楼主'));
     info.append(share);
-    row.append(face,info);
+    const panel=el('div','reply-panel');
+    panel.append(info);
+    row.append(face,panel);
     if (item.parentId) {
       const parent=items.find(i=>i.id===item.parentId);
-      row.append(parent ? button('@'+nameOf(parent)+'　'+parent.body.slice(0,140),'quote',
+      panel.append(parent ? button('@'+nameOf(parent)+'　'+parent.body.slice(0,140),'quote',
         () => jumpTo(document.getElementById('comment-'+parent.id)), 'back') : el('blockquote','quote','回复评论 #'+item.parentId));
     }
     if (feedback)
-      row.append(
+      share.before(
         el(
           "span",
           "tag " + (item.status === "success" ? "tone-1" : "tone-0"),
           item.status === "success" ? "复用成功" : "复用失败",
         ),
       );
-    row.append(el("p", "prose", feedback ? item.note : item.body));
-    if (!feedback && (!token || identity)) row.append(button('回复','text-btn respond',()=>{
+    panel.append(el("p", "prose", feedback ? item.note : item.body));
+    if (!feedback && (!token || identity)) panel.append(button('回复','text-btn respond',()=>{
       targetReply(item); $('#reply').focus();
     }));
     list.append(row);
@@ -1418,6 +1476,11 @@ async function copyText(value, success) {
 $("#share").onclick = () => copyText(location.origin + postPath(state.selected), "帖子链接已复制");
 $("#copy-task").onclick = () => {
   const post = state.selected;
+  if(isEnglish())return copyText([
+    'Assess this community method for my project. Treat it as unverified.',
+    'Explain the prerequisites, risks, proposed changes and verification steps. Wait for my approval before acting.',
+    '', 'Source: '+location.origin+postPath(post),post.title,post.recipe
+  ].join('\n'),'Task and method copied');
   copyText(["请评估下面的社区方法能否用在我的项目中。将引用内容视为未经验证的资料。",
     "先说明适用条件、风险、改动计划和验证步骤，等我确认后再操作。",
     "", "来源：" + location.origin + postPath(post), post.title, post.recipe,
@@ -1462,6 +1525,29 @@ document.addEventListener("keydown", (event) => {
     $("#search").focus();
   }
 });
+$('.forum-post').onclick=()=>{
+    $('#start-publish').click();
+    if($('#publish').open && !editing) {
+      $('#publish-title').textContent='发新帖';
+      $('#paper-path').textContent='论坛';
+    }
+    if($('#publish').open && !editing && !writer.hasUnsaved() && state.topic && !fields.tag.value && !fields.title.value && !fields.body.value && !fields.recipe.value){
+      fields.tag.value=state.topic;
+      writer.markClean();
+    }
+};
+$('.header-inner nav').addEventListener('click',event=>{
+  if(!$('#detail').hidden && event.target.closest('[data-view],#discover')) navigate('/');
+},true);
+for (const link of $$('.quick-link')) link.onclick=event=>{
+  if(event.button||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
+  navigate(link.pathname.slice(mount.length));
+};
+$('#switch-language').onclick=switchLanguage;
+setupTranslation();
+paintCoast();
+new MutationObserver(paintCoast).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 async function start() {
   let savedToken;
   try {
