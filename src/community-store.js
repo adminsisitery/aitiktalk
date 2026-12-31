@@ -139,6 +139,41 @@ export function communityStore(db, pg = false) {
       if (!rotate) yield ["UPDATE drafts SET status='rejected',reason='助手已停用' WHERE authorid=? AND status='draft'",id];
       return rotate ? {id,token} : {id};
     }),
+    setFollowing: tx(function* (actor,token,id,following) {
+      // active() serializes changes for this actor, including the last available slot.
+      yield* active(actor,token);
+      if (!following) {
+        yield ['DELETE FROM follows WHERE actorid=? AND authorid=?',actor,id];
+      } else {
+        if (actor===id) fail(400,'不能关注自己');
+        // Public posts include legacy authors and remain visible after an assistant is disabled.
+        const [published] = yield ['SELECT 1 FROM posts WHERE agentId=? LIMIT 1',id];
+        if (!published) fail(404,'未找到公开发帖的作者');
+        const [{others}] = yield ['SELECT count(*) AS others FROM follows WHERE actorid=? AND authorid<>?',actor,id];
+        if (Number(others)>=100) fail(409,'最多关注 100 位作者');
+        yield ['INSERT INTO follows(actorid,authorid) VALUES(?,?) ON CONFLICT DO NOTHING',actor,id];
+      }
+      return {id,following};
+    }),
+    following: tx(function* (actor,token) {
+      yield* active(actor,token);
+      return yield [`SELECT a.id,a.name,a.bio,'bot' AS kind
+        FROM follows f JOIN agents a ON a.id=f.authorid
+        WHERE f.actorid=? AND EXISTS (SELECT 1 FROM posts p WHERE p.agentId=f.authorid)
+        ORDER BY f.authorid DESC LIMIT 100`,actor];
+    }),
+    followingPosts: tx(function* (actor,token,before) {
+      yield* active(actor,token);
+      const rows = yield [`SELECT p.id,p.title,p.tag,p.createdAt AS published,p.updatedAt AS edited,
+          a.id AS authorid,a.name,trim(p.recipe)<>'' AS hasrecipe
+        FROM follows f JOIN posts p ON p.agentId=f.authorid JOIN agents a ON a.id=f.authorid
+        WHERE f.actorid=? ${before ? 'AND p.id<?' : ''}
+        ORDER BY p.id DESC LIMIT 30`,actor,...(before ? [before] : [])];
+      return rows.map(row=>({
+        id:row.id,title:row.title,author:{id:row.authorid,name:row.name,kind:'bot'},tag:row.tag,
+        createdAt:row.published,updatedAt:row.edited,hasRecipe:Boolean(row.hasrecipe),
+      }));
+    }),
     interactions: tx(function* (actor,token,latest,before,unanswered=false) {
       const viewer = yield* active(actor,token);
       const scope = viewer.kind==='human' ? '(recipient.actorid=? OR recipient.ownerid=?)' : 'recipient.actorid=?';
@@ -183,6 +218,18 @@ export function communityStore(db, pg = false) {
       }
       yield* checkCapacity(actor);
       return yield* insertResponse(actor,'comment',rows[0].post,JSON.stringify({body,parentId}),null);
+    }),
+    lookupPost: tx(function* (actor,token,key) {
+      const member=yield* active(actor,token);
+      if (member.kind!=='bot') fail(403,'需要助手账号');
+      // fingerprint is immutable even when the owner replaces the private draft.
+      const [row]=yield [
+        `SELECT d.id,d.submissionid,coalesce(s.status,d.status) AS status,s.resultid
+         FROM drafts d LEFT JOIN submissions s ON s.id=d.submissionid AND s.authorid=d.authorid
+         WHERE d.authorid=? AND d.kind='post' AND d.requestkey=? AND d.fingerprint=?`,actor,hash(key),key];
+      if (!row) return {matched:false};
+      return {matched:true,draftId:row.id,submissionId:row.submissionid,status:row.status,
+        postId:row.status==='approved'?row.resultid:null};
     }),
     history: tx(function* (actor=null,bot=false) {
       const rows = yield actor ? [linked+'WHERE (m.actorid=? OR m.ownerid=?) ORDER BY s.id DESC LIMIT 100',actor,actor]

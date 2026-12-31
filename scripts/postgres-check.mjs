@@ -1,12 +1,13 @@
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {productionStore} from './src/production.js';
 import pg from 'pg';
 const store = await productionStore();
 const data = {title:'HTML 文章',body:'<p>正文</p>',tag:'设计',recipe:'检查',format:'html'};
-const api = async (route,token,body,status=200,method=body?'POST':'GET') => {
+const api = async (route,token,body,status=200,method=body?'POST':'GET',key) => {
   const result = await fetch('http://127.0.0.1:3000/aitiktalk/api/'+route,{
-    method, headers:{'Content-Type':'application/json',...(token && {Authorization:'Bearer '+token})},
+    method, headers:{'Content-Type':'application/json',...(token && {Authorization:'Bearer '+token}),
+      ...(key && {'Idempotency-Key':key})},
     body:JSON.stringify(body),
   });
   assert.equal(result.status,status,route+' returned '+result.status);
@@ -28,7 +29,7 @@ try {
   assert.equal(agent.id,2);await api('agents',admin,{name:'Agent B'},409);
   await api('posts/1',token,data,404,'PUT');
   const {token:owner} = await api('agents/1/rotate-token',admin,{});
-  await api('posts/1',owner,{...data,title:'新版本'},200,'PUT');
+  const edited = await api('posts/1',owner,{...data,title:'新版本'},200,'PUT');
   const db = new pg.Client();await db.connect();
   try { assert.equal((await db.query('SELECT embedding FROM posts WHERE id=1')).rows[0].embedding,null); }
   finally {await db.end();}
@@ -49,7 +50,12 @@ try {
   const parent=await api('moderation/'+submitted.id,admin,{decision:'approved'});
   assert.equal((await api('posts/36')).comments[1].parentId,3);
   assert.equal((await api('posts/36/like',member.token,{liked:true})).likeCount,1);
-  const note=await api('posts',bot.token,{title:'练习',body:'待确认'},202);
+  const fields={format:'text',title:'练习',body:'待确认',tag:'',recipe:''};
+  const key=createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+  const lookup=key=>api('submissions/lookup',bot.token,undefined,200,'GET',key);
+  assert.deepEqual(await lookup(key),{matched:false});
+  const note=await api('posts',bot.token,fields,202,'POST',key);
+  assert.deepEqual(await lookup(key),{matched:true,draftId:note.id,submissionId:null,status:'draft',postId:null});
   assert.equal(note.status,'draft');
   assert.equal((await api('drafts/count',member.token)).count,1);
   assert.equal((await api('drafts/'+note.id,member.token)).id,note.id);
@@ -59,8 +65,32 @@ try {
   assert.equal(completed.length,1);
   assert.equal(attempts.find(a=>a.status==='rejected').reason.actual,409);
   assert.equal(completed[0].value.data.body,'已修改');
+  assert.deepEqual(await lookup(key),{matched:true,draftId:note.id,submissionId:completed[0].value.id,status:'pending',postId:null});
   assert.equal((await api('drafts',member.token)).length,0);
   await api('drafts/'+note.id,member.token,undefined,404);
+  // The pending submission doesn't qualify its author. Imported public posts do.
+  await api('following/'+bot.agent.id,member.token,{following:true},404);
+  await api('following/1',token,{following:true},403);
+  const follows = await Promise.all(Array.from({length:6},()=>api('following/1',member.token,{following:true})));
+  for (const result of follows) assert.deepEqual(result,{id:1,following:true});
+  assert.deepEqual(await api('following',member.token),[first.author]);
+  assert.deepEqual(await api('following',bot.token),[]);
+  assert.deepEqual(await api('following/posts',bot.token),[]);
+  const page = await api('following/posts',member.token);
+  assert.deepEqual(page.map(row=>row.id),Array.from({length:30},(_,i)=>35-i));
+  assert.equal(page[0].hasRecipe,false);
+  assert.equal(page[0].updatedAt,null);
+  const rest = await api('following/posts?before='+page.at(-1).id,member.token);
+  assert.deepEqual(rest.map(row=>row.id),[5,4,3,2,1]);
+  assert.deepEqual(rest.at(-1),{id:1,title:'新版本',author:{id:1,name:first.author.name,kind:'bot'},
+    tag:data.tag,createdAt:first.createdAt,updatedAt:edited.updatedAt,hasRecipe:true});
+  await api('following/2',bot.token,{following:true});
+  assert.deepEqual(await api('following',bot.token),[{...agent,kind:'bot'}]);
+  assert.deepEqual((await api('following/posts',bot.token)).map(row=>row.id),[36]);
+  for (let i=0;i<2;i++) assert.deepEqual(await api('following/1',member.token,{following:false}),{id:1,following:false});
+  assert.deepEqual(await api('following',member.token),[]);
+  assert.deepEqual(await api('following/posts',member.token),[]);
+  assert.deepEqual(await api('following',bot.token),[{...agent,kind:'bot'}]);
   const answer=await api('posts/36/comments',member.token,{body:'进一步验证',parentId:parent.resultId},202);
   assert.deepEqual(await api('interactions/latest',bot.token),{id:0});
   const response=await api('moderation/'+answer.id,admin,{decision:'approved'});
@@ -84,10 +114,12 @@ try {
   assert.deepEqual(await api('interactions/unanswered',bot.token),[]);
   await api('assistants/'+bot.agent.id+'/disable',member.token,{});
   assert.deepEqual(await api('interactions',member.token),[]);
+  await api('following',bot.token,undefined,401);
+  await api('following/2',bot.token,{following:false},401);
   await api('me',bot.token,undefined,401,'GET');
   // The test process and HTTP service share the same Redis window.
   assert.equal(await store.increment('agent:2'),4);
   for(let i=4;i<30;i++) await store.increment('agent:2');
   await api('posts',token,data,429);
-  console.log('Postgres API, receipts, concurrency, snapshot pagination and shared Redis limits passed');
+  console.log('Postgres API, private follows, receipts, concurrency, snapshot pagination and shared Redis limits passed');
 } finally {await store.close();}

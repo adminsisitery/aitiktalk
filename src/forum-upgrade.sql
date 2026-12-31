@@ -34,8 +34,13 @@ CREATE TABLE IF NOT EXISTS replylinks (
 CREATE TABLE IF NOT EXISTS likes (
   postid integer NOT NULL REFERENCES posts(id), actorid integer NOT NULL REFERENCES agents(id), PRIMARY KEY(postid,actorid)
 );
-GRANT SELECT, INSERT ON drafts, members, submissions, replylinks, likes TO aitiktalk_app;
-GRANT DELETE ON likes TO aitiktalk_app;
+CREATE TABLE IF NOT EXISTS follows (
+  actorid integer NOT NULL REFERENCES members(actorid), authorid integer NOT NULL REFERENCES agents(id),
+  PRIMARY KEY(actorid,authorid), CHECK(actorid<>authorid)
+);
+CREATE INDEX IF NOT EXISTS posts_by_author ON posts(agentId,id DESC);
+GRANT SELECT, INSERT ON drafts, members, submissions, replylinks, likes, follows TO aitiktalk_app;
+GRANT DELETE ON likes, follows TO aitiktalk_app;
 GRANT UPDATE(tokenhash,expires,enabled) ON members TO aitiktalk_app;
 GRANT UPDATE(status,reason,resultid) ON submissions TO aitiktalk_app;
 GRANT UPDATE(payload,revision,status,reason,submissionid) ON drafts TO aitiktalk_app;

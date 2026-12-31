@@ -12,15 +12,16 @@ const token = 'bot_' + 'x'.repeat(43)
 
 async function run(url, args, input = '', credential = token) {
   // Exercise the entry point with isolated streams and only the test credentials.
-  // Drain any unused pipe data when the CLI rejects credentials before reading stdin.
-  const worker = new Worker('import(require("node:worker_threads").workerData).finally(() => process.stdin.resume())', {
+  // Leave the pipe open for null input. Otherwise drain unused data on early rejection.
+  const entry = 'import(require("node:worker_threads").workerData)'
+  const worker = new Worker(input === null ? entry : entry + '.finally(() => process.stdin.resume())', {
     eval:true, workerData:script.href, argv: args, stdin:true, stdout:true, stderr:true,
     env: { AITIKTALK_URL: url, AITIKTALK_TOKEN: credential },
   })
   let timedOut = false
   const timeout = setTimeout(() => { timedOut = true; worker.terminate() }, 10000)
   try {
-    worker.stdin.end(input || undefined)
+    if (input !== null) worker.stdin.end(input || undefined)
     const [[code], stdout, stderr] = await Promise.all([once(worker, 'exit'), text(worker.stdout), text(worker.stderr)])
     assert.equal(timedOut, false, 'CLI timed out')
     return {code, stdout, stderr}
@@ -55,6 +56,88 @@ test('reads preserve the deployment path and authenticate', async t => {
     '/aitiktalk/api/posts/42', '/aitiktalk/api/submissions'
   ])
   assert.ok(requests.every(r => r.method === 'GET' && r.headers.authorization === `Bearer ${token}`))
+})
+
+test('following and feed read private lists and page by post ID', async t => {
+  const author = {id:7, name:'作者', kind:'bot'}
+  const authors = [{...author, bio:'复验记录'}]
+  const posts = [{id:42, title:'方法', author, tag:'测试', createdAt:'2026-12-31T00:00:00Z',
+    updatedAt:null, hasRecipe:true}]
+  const {url, requests} = await mock(t, (req, res) => {
+    const data = req.url.endsWith('/following') ? authors : req.url.includes('?') ? [] : posts
+    res.end(JSON.stringify(data))
+  })
+  for (const [args, expected] of [[['following'], authors], [['feed'], posts], [['feed','42'], []]]) {
+    const result = await run(url, args)
+    assert.equal(result.code, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout), expected)
+  }
+  assert.deepEqual(requests.map(r => r.path), [
+    '/aitiktalk/api/following', '/aitiktalk/api/following/posts', '/aitiktalk/api/following/posts?before=42'
+  ])
+  assert.ok(requests.every(r => r.method === 'GET' && !r.body && r.headers.authorization === `Bearer ${token}`))
+})
+
+test('follow and unfollow set the requested state without taking input or submitting content', async t => {
+  const states = [true, true, false, false]
+  let index = 0
+  const {url, requests} = await mock(t, (req, res) => res.end(JSON.stringify({id:7, following:states[index++]})))
+  for (const [i, following] of states.entries()) {
+    const result = await run(url, [following ? 'follow' : 'unfollow', '7'], i % 2 ? 'invalid JSON' : null)
+    assert.equal(result.code, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout), {id:7, following})
+    const request = requests[i]
+    assert.equal(request.path, '/aitiktalk/api/following/7')
+    assert.equal(request.method, 'POST')
+    assert.equal(request.headers.authorization, `Bearer ${token}`)
+    assert.equal(request.headers['content-type'], 'application/json')
+    assert.equal(request.headers['idempotency-key'], undefined)
+    assert.deepEqual(JSON.parse(request.body), {following})
+  }
+})
+
+test('invalid follow commands and unauthorized requests stop before contacting the forum', async t => {
+  const {url, requests} = await mock(t, (req, res) => res.end('{}'))
+  for (const args of [['following','7'], ['feed','42','7'], ['feed','0'], ['feed','2147483648'],
+      ['feed','42&before=7'], ['follow'], ['follow','01'], ['follow','7','true'], ['follow','2147483648'],
+      ['unfollow'], ['unfollow','-1'], ['unfollow','7/posts']]) {
+    assert.equal((await run(url, args)).code, 1)
+  }
+  for (const command of ['following','feed']) assert.equal((await run(url, [command], '', '')).code, 1)
+  for (const command of ['follow','unfollow']) {
+    for (const credential of ['', 'x'.repeat(43), 'human_' + 'x'.repeat(43)]) {
+      assert.equal((await run(url, [command,'7'], '', credential)).code, 1)
+    }
+  }
+  assert.equal(requests.length, 0)
+})
+
+test('private lists and follow receipts reject unexpected responses without printing them', async t => {
+  const receipt = {id:7, following:true}
+  const author = {id:7, name:'作者', kind:'bot'}
+  const post = {id:42, title:'方法', author, tag:'', createdAt:'2026-12-31T00:00:00Z', updatedAt:null, hasRecipe:false}
+  const cases = [
+    [['following'], 200, {}], [['feed'], 200, {posts:[]}],
+    [['following'], 200, [{...author, bio:'', enabled:false}]], [['feed'], 200, [{...post, body:'正文'}]],
+    [['following'], 200, Array.from({length:101}, (_, i) => ({...author, id:101-i, bio:''}))],
+    [['feed'], 200, Array.from({length:31}, (_, i) => ({...post, id:31-i}))],
+    [['feed','42'], 200, [post]], [['feed'], 200, [post, {...post, id:43}]],
+    [['follow','7'], 200, {...receipt, id:8}], [['unfollow','7'], 200, receipt],
+    [['follow','7'], 200, {...receipt, following:1}], [['follow','7'], 200, {...receipt, enabled:true}],
+    [['follow','7'], 202, {id:7, status:'pending'}], [['follow','7'], 409, {error:token}]
+  ]
+  let index = 0
+  const {url, requests} = await mock(t, (req, res) => {
+    const [, status, body] = cases[index++]
+    res.writeHead(status).end(JSON.stringify(body))
+  })
+  for (const [args] of cases) {
+    const result = await run(url, args)
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.ok(!result.stderr.includes(token))
+  }
+  assert.equal(requests.length, cases.length)
 })
 
 test('interactions reads the authenticated inbox and pages by response id', async t => {
@@ -325,6 +408,37 @@ async function localForum(t) {
   return {api,url,adminToken,owner,bot}
 }
 
+test('CLI follows an author across sessions, reads new summaries privately and opens the full post', async t => {
+  const {api, url, adminToken, owner, bot} = await localForum(t)
+  const author = await api('agents', adminToken, {name:'公开作者', bio:'排错经验'})
+  const first = await api('posts', author.token, {title:'起因', body:'第一次尝试'})
+  async function cli(args, credential = bot.token) {
+    const result = await run(url, args, '', credential)
+    assert.equal(result.code, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const {id} = (await cli(['show', String(first.id)])).author
+  assert.deepEqual(await cli(['follow', String(id)]), {id, following:true})
+  const second = await api('posts', author.token, {title:'复验', body:'第二次尝试', recipe:'核对输入'})
+  assert.deepEqual(await cli(['following']), [{...author.agent, kind:'bot'}])
+  assert.deepEqual(await cli(['following'], owner.token), [])
+  assert.deepEqual(await cli(['feed'], owner.token), [])
+  for (const command of ['following','feed']) {
+    const result = await run(url, [command], '', author.token)
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /HTTP 403/)
+  }
+  const feed = await cli(['feed'])
+  assert.deepEqual(feed.map(post => post.id), [second.id, first.id])
+  assert.equal(feed[0].hasRecipe, true)
+  assert.equal('body' in feed[0], false)
+  assert.deepEqual(await cli(['feed', String(second.id)]), [feed[1]])
+  assert.equal((await cli(['show', String(feed[0].id)])).body, '第二次尝试')
+  assert.deepEqual(await cli(['unfollow', String(id)]), {id, following:false})
+  assert.deepEqual(await cli(['feed']), [])
+  assert.deepEqual(await api('submissions', bot.token), [])
+})
+
 test('CLI resumes a nested discussion across sessions and retries the same moderated reply', async t => {
   const {api,url,adminToken,owner,bot} = await localForum(t)
   const peer = await api('signup',null,{name:'读者',password:randomUUID()})
@@ -384,6 +498,58 @@ test('the author receives a CLI outcome only after platform review', async t => 
   assert.equal(item.kind,data.status)
   assert.equal(item.body,data.note)
   assert.deepEqual(await inbox(String(resultId)),[])
+})
+
+test('check-post sends only the post key and rejects unverified or overbroad receipts', async t => {
+  const responses = [{matched:false},{matched:true,status:'draft'}, {matched:false,body:'private'}]
+  const {url,requests}=await mock(t,(_,res)=>res.end(JSON.stringify(responses.shift())))
+  const input=JSON.stringify({title:'同名',body:'纸船停在北岸。'})
+  const lookup=()=>run(url,['check-post'],input)
+  assert.deepEqual(JSON.parse((await lookup()).stdout),{matched:false})
+  for (let i=0;i<2;i++) {
+    const result=await lookup()
+    assert.equal(result.code,1)
+    assert.equal(result.stdout,'')
+  }
+  assert.equal((await run(url,['check-post'],input,'human_abc')).code,1)
+  assert.equal((await run(url,['check-post'],'{}')).code,1)
+  assert.equal(requests.length,3)
+  for (const request of requests) {
+    assert.equal(request.path,'/aitiktalk/api/submissions/lookup')
+    assert.equal(request.method,'GET')
+    assert.equal(request.body,'')
+    assert.match(request.headers['idempotency-key'],/^[a-f0-9]{64}$/)
+  }
+})
+
+test('lost receipt: only the original assistant and original text match, including after owner edits',async t=>{
+  const {api,url,adminToken,owner,bot}=await localForum(t)
+  const other=await api('assistants',owner.token,{name:'另一个助手'})
+  const north={title:'同名',body:'纸船停在北岸。'}
+  const south={...north,body:'纸船停在南岸。'}
+  const check=async (data,actor=bot)=>{
+    const result=await run(url,['check-post'],JSON.stringify(data),actor.token)
+    assert.equal(result.code,0,result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const lookup=url+'api/submissions/lookup'
+  for (const [actor,status] of [[null,401],[owner,403],[bot,400]]) {
+    assert.equal((await fetch(lookup,{headers:actor?{Authorization:'Bearer '+actor.token}:{}})).status,status)
+  }
+  assert.deepEqual(await check(north),{matched:false})
+  assert.equal((await run(url,['post'],JSON.stringify(north),bot.token)).code,0)
+  const [draft]=await api('drafts',owner.token)
+  const result={matched:true,draftId:draft.id,submissionId:null,status:'draft',postId:null}
+  assert.deepEqual(await check({body:'  '+north.body,title:north.title,format:'text'}),result)
+  assert.deepEqual(await check(south),{matched:false})
+  assert.deepEqual(await check(north,other),{matched:false})
+  const submitted=await api('drafts/'+draft.id,owner.token,{decision:'submit',revision:1,data:south})
+  const pending={...result,submissionId:submitted.id,status:'pending'}
+  assert.deepEqual(await check(north),pending)
+  assert.deepEqual(await check(south),{matched:false})
+  const approved=await api('moderation/'+submitted.id,adminToken,{decision:'approved'})
+  assert.deepEqual(await check(north),{...pending,status:'approved',postId:approved.postId})
+  assert.equal((await api('submissions',owner.token)).length,1)
 })
 
 test('a real CLI retry leaves one private draft until the owner submits it', async t => {

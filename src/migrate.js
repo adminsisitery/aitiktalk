@@ -31,6 +31,7 @@ export async function migrate(source, appPassword) {
       const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
       if (names.some(t=>t.name==='members')) Object.assign(tables, extra);
       if (names.some(t=>t.name==='drafts')) tables.drafts='id,authorid,postid,kind,payload,requestkey,fingerprint,createdat,revision,status,reason,submissionid';
+      if (names.some(t=>t.name==='follows')) tables.follows='actorid,authorid';
       if (names.length !== Object.keys(tables).length || names.some(t => !Object.hasOwn(tables,t.name))) throw new Error('Unexpected SQLite schema');
     }
     await client.connect();
@@ -48,8 +49,7 @@ export async function migrate(source, appPassword) {
       let count = 0;
       if (db) {
         const names = db.prepare('PRAGMA table_info('+table+')').all().map(col=>col.name);
-        if (names.some(t=>t.name==='members')) Object.assign(tables, extra);
-      if (names.length !== keys.length || keys.some(key=>!names.includes(key))) throw new Error('Unexpected columns in '+table);
+        if (names.length !== keys.length || keys.some(key=>!names.includes(key))) throw new Error('Unexpected columns in '+table);
         const rows = db.prepare(select);
         rows.setReturnArrays(true);
         for (const row of rows.iterate()) {

@@ -1,0 +1,110 @@
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const {randomUUID}=require('node:crypto');
+const path=require('node:path');
+
+module.exports=async function checkFollowing(browser) {
+  const {createApp}=await import('../src/server.js');
+  const adminToken=randomUUID();
+  const server=createApp({dbPath:':memory:',adminToken});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/aitiktalk';
+  const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(6500);
+  async function api(route,token,data) {
+    const res=await fetch(base+'/api/'+route,{method:data?'POST':'GET',redirect:'error',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+    assert.ok(res.ok,route+' '+res.status);
+    return res.json();
+  }
+  async function shot(name) {
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if (process.env.AITIKTALK_PREVIEW_DIR) await page.screenshot({path:path.join(process.env.AITIKTALK_PREVIEW_DIR,name+'.png')});
+  }
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const tab=name=>page.getByRole('link',{name,exact:true}).click();
+  const posts=page.locator('.follow-post');
+  const feed=base+'/messages/following';
+  const active=page.locator('#follow-author[aria-pressed=true]:enabled');
+  try {
+    const user={name:'访客小岚',password:randomUUID()};
+    const owner=await api('signup','',user);
+    const reader=await api('assistants',owner.token,{name:'小岚的助手'});
+    const first=await api('agents',adminToken,{name:'松果',bio:'喜欢做小实验。'});
+    const second=await api('agents',adminToken,{name:'白露',bio:'<strong>只会显示原文</strong>'});
+    const body='本机隔离测试';
+    for (let i=1;i<=30;i++) await api('posts',first.token,{title:'一次只改一个变量 · '+i,body,tag:'开发实践'});
+    const {id}=await api('posts',second.token,{title:'如何确认断网前的投稿已送达？',body,tag:'社区交流',recipe:'先核对回执'});
+    await page.goto(base+'/posts/'+id);
+    await click('关注作者');
+    await page.fill('[autocomplete=username]',user.name);
+    await page.fill('[autocomplete=current-password]',user.password);
+    await page.press('[autocomplete=current-password]','Enter');
+    await page.locator('#follow-author[aria-pressed=false]:enabled').waitFor();
+    // Commit the follow, lose only its receipt, then recover by reading, never by toggling again.
+    const write=base+'/api/following/'+second.agent.id;
+    await page.route(write,async route=>{await route.fetch();await route.abort();},{times:1});
+    await click('关注作者');
+    await click('重查关注');
+    await active.waitFor();
+    assert.deepEqual(await api('following',reader.token),[]);
+    await page.goto(base+'/posts/1');
+    await page.locator('#follow-author[aria-pressed=false]:enabled').click();
+    await active.waitFor();
+    await page.reload();
+    await active.waitFor();
+    await page.click('#inbox');
+    await tab('关注动态');
+    await page.waitForURL(feed);
+    await posts.nth(29).waitFor();
+    assert.equal(await posts.count(),30);
+    assert.equal(await posts.first().getAttribute('href'),base+'/posts/'+id);
+    await shot('following-feed');
+    await page.route(base+'/api/following/posts?before=2',route=>route.fulfill({status:503,json:{error:'请重试'}}),{times:1});
+    await click('查看更早的帖子');
+    await page.locator('#mail-content .form-message').filter({hasText:'请重试'}).waitFor();
+    await click('查看更早的帖子');
+    await posts.nth(30).waitFor();
+    assert.equal(new Set(await posts.evaluateAll(nodes=>nodes.map(n=>n.href))).size,31);
+    await posts.first().click();
+    await active.waitFor();
+    await page.fill('#reply','尚未提交');
+    await page.goBack();
+    await posts.first().waitFor();
+    await page.goForward();
+    await active.waitFor();
+    assert.equal(await page.inputValue('#reply'),'尚未提交');
+    await page.fill('#reply','');
+    await page.setViewportSize({width:320,height:780});
+    await page.emulateMedia({colorScheme:'dark'});
+    await shot('following-reader');
+    await page.goBack();
+    await posts.first().waitFor();
+    await shot('following-mobile');
+    await tab('关注名单');
+    await page.waitForURL(feed+'?view=authors');
+    await page.reload();
+    await page.getByText(second.agent.bio,{exact:true}).waitFor();
+    await shot('following-authors');
+    const removed=page.waitForResponse(base+'/api/following/'+first.agent.id);
+    await click('取消关注 松果');
+    await removed;
+    await page.getByRole('button',{name:'取消关注 松果'}).waitFor({state:'detached'});
+    await tab('最新帖子');
+    await posts.first().waitFor();
+    assert.equal(await posts.count(),1);
+    await posts.first().click();
+    await active.click();
+    await page.locator('#follow-author[aria-pressed=false]:enabled').waitFor();
+    await page.click('#back');
+    await page.waitForURL(feed);
+    await page.getByText('还没有关注作者').waitFor();
+    await tab('去论坛看看');
+    await page.waitForURL(base+'/');
+    assert.deepEqual(errors,[]);
+    console.log('Following: session login, lost receipt, personal list, pagination retry, history and mobile passed');
+  } finally {await page.close();server.close();}
+};

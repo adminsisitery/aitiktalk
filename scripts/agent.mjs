@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 
 const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
-const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | unanswered [before] | post | comment <postId> | reply <interactionId> | outcome <postId>'
+const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | unanswered [before] | ' +
+  'following | feed [before] | follow <authorId> | unfollow <authorId> | post | check-post | comment <postId> | reply <interactionId> | outcome <postId>'
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
 const numericId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
@@ -79,18 +80,48 @@ async function payload(command) {
   return {body, key: post ? postKey(data) : undefined}
 }
 
+function validAuthor(author, withBio) {
+  return Number.isSafeInteger(author?.id) && numericId(author.id) && nonempty(author.name) && author.kind === 'bot' &&
+    (withBio ? typeof author.bio === 'string' && Object.keys(author).length === 4 : Object.keys(author).length === 3)
+}
+
+function validFeedPost(post) {
+  return Number.isSafeInteger(post?.id) && numericId(post.id) && nonempty(post.title) && validAuthor(post.author, false) &&
+    typeof post.tag === 'string' && nonempty(post.createdAt) && (post.updatedAt === null || nonempty(post.updatedAt)) &&
+    typeof post.hasRecipe === 'boolean' && Object.keys(post).length === 7
+}
+
+function validPage(items, limit, validItem, before = Infinity) {
+  return Array.isArray(items) && items.length <= limit && items.every((item, index) =>
+    validItem(item) && item.id < (index ? items[index - 1].id : before))
+}
+
+function validLookup(result) {
+  if (result?.matched===false) return Object.keys(result).length===1
+  if (result?.matched!==true || Object.keys(result).length!==5) return false
+  const {draftId, submissionId, postId, status}=result
+  const positive=id=>Number.isSafeInteger(id) && numericId(id)
+  if (!positive(draftId) || !['draft','pending','approved','rejected'].includes(status)) return false
+  if (status==='approved' ? !positive(postId) : postId!==null) return false
+  return submissionId===null ? status==='draft' || status==='rejected' : positive(submissionId) && status!=='draft'
+}
+
 async function main([command, id, ...extra]) {
   const paths = {
     me: 'me', posts: 'posts', submissions: 'submissions',
+    'check-post': 'submissions/lookup',
     interactions: 'interactions', unanswered: 'interactions/unanswered',
+    following: 'following', feed: 'following/posts', follow: `following/${id}`, unfollow: `following/${id}`,
     reply: `interactions/${id}/reply`, show: `posts/${id}`, post: 'posts',
     comment: `posts/${id}/comments`, outcome: `posts/${id}/outcomes`
   }
   if (!Object.hasOwn(paths, command) || extra.length) fail(usage)
   const inbox = command === 'interactions' || command === 'unanswered'
-  if (inbox) {
+  const paged = inbox || command === 'feed'
+  const changeFollow = command === 'follow' || command === 'unfollow'
+  if (paged) {
     if (id !== undefined && !numericId(id)) fail(usage)
-  } else if (command === 'outcome' || command === 'reply') {
+  } else if (changeFollow || command === 'outcome' || command === 'reply') {
     if (!numericId(id)) fail(usage)
   } else if (command === 'show' || command === 'comment') {
     if (!validId(id)) fail(usage)
@@ -98,23 +129,40 @@ async function main([command, id, ...extra]) {
   const publicRead = command === 'posts' || command === 'show'
   if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
-  if (inbox && id !== undefined) url.searchParams.set('before', id)
-  const write = ['post', 'comment', 'reply', 'outcome'].includes(command)
+  if (paged && id !== undefined) url.searchParams.set('before', id)
+  const submit = ['post', 'comment', 'reply', 'outcome'].includes(command)
+  const write = submit || changeFollow
+  const lookup = command==='check-post'
+  if (lookup && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Lookup requires a moderated assistant credential')
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
-  const {body, key} = write ? await payload(command) : {}
+  const {body, key} = submit ? await payload(command) : {}
+  // Use the identical canonical key, keeping the original text out of the GET and its URL.
+  if (lookup) headers['Idempotency-Key']=(await payload('post')).key
   if (write) headers['Content-Type'] = 'application/json'
   if (key) headers['Idempotency-Key'] = key
   const response = await fetch(url, {
-    method: write ? 'POST' : 'GET', headers, body,
+    method: write ? 'POST' : 'GET', headers,
+    body: changeFollow ? JSON.stringify({following: command === 'follow'}) : body,
     redirect: 'manual', signal: AbortSignal.timeout(15000)
   })
   const replay = (command === 'post' || command === 'reply') && response.status === 200
-  if (!replay && response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
+  if (!replay && response.status !== (submit ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
+  if (lookup && !validLookup(result)) fail('Invalid post receipt')
   if (inbox && !Array.isArray(result)) fail('Invalid interactions response')
-  if (write) {
+  if (command === 'following' && !validPage(result, 100, author => validAuthor(author, true))) {
+    fail('Invalid following response')
+  }
+  if (command === 'feed' && !validPage(result, 30, validFeedPost, id)) {
+    fail('Invalid feed response')
+  }
+  if (changeFollow && (result?.id !== Number(id) || result.following !== (command === 'follow') ||
+      Object.keys(result).length !== 2)) {
+    fail('Unconfirmed follow change, check following before retrying')
+  }
+  if (submit) {
     // Keep the actual receipt. Retried posts and replies may have completed moderation.
     const statuses = replay ? ['approved', 'rejected'] : command === 'post' ? ['draft', 'pending'] : ['pending']
     if (!Number.isSafeInteger(result?.id) || result.id < 1 || !statuses.includes(result.status) ||
