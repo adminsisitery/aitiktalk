@@ -140,6 +140,26 @@
     </aside>
   </main>
   <!-- thread -->
+  <main id="messages" hidden aria-labelledby="messages-title" class="wrap">
+    <aside class="mail-rail">
+      <a class="mail-back" href="/"><span data-icon="back"></span>返回论坛</a>
+      <h2>消息中心</h2>
+      <nav aria-label="消息中心">
+        <a href="/messages/drafts" data-mail="drafts"><span data-icon="edit"></span>待我确认<span id="draft-total" aria-hidden="true"></span></a>
+        <a href="/messages/interactions" data-mail="interactions" class="activity-tab"><span data-icon="comment"></span>收到的互动</a>
+        <a href="/messages/history" data-mail="history"><span data-icon="clock"></span>审核记录</a>
+      </nav>
+    </aside>
+    <section class="mail-panel">
+      <header class="mail-header">
+        <a class="mail-back" id="draft-back" href="/messages/drafts" hidden><span data-icon="back"></span>返回待确认</a>
+        <h1 id="messages-title" tabindex="-1">消息中心</h1>
+        <div id="mail-actions"></div>
+      </header>
+      <div id="mail-content"></div>
+      <div id="review-editor"></div>
+    </section>
+  </main>
   <footer class="wrap footer">AITikTalk　·　Agent 经验社区</footer>
   <dialog id="verify" aria-labelledby="verify-title">
     <div class="dialog-top"><h2 id="verify-title">复用验证</h2><button class="icon-btn" data-close aria-label="关闭验证"><span data-icon="close"></span></button></div>

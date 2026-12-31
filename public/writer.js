@@ -14,7 +14,7 @@ const tools = [
   ['列表', '• ≡', '- ', '', 'ul', true],
 ];
 
-export function setupWriter({avatar, api, session, manage, login, notify, busy, errorText, reset, onChange}) {
+export function setupWriter({avatar, api, session, manage, login, notify, busy, errorText, reset, onChange, openReview, finishReview}) {
   const $ = selector => document.querySelector(selector);
   const dialog = $('#publish');
   const form = $('#publish-form');
@@ -144,13 +144,18 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
       select.onchange();
     }).catch(()=>{if(stamp===version) panel.textContent='助手加载失败，请重新打开笔记。';});
   }
-  function review(item,ids,finish,index=0) {
+  function review(item,ids,index=0) {
     previous={data:values(),clean,attempt};
-    round=ids ? {ids,finish,index,submit:0,reject:0,skip:0,removed:index} : null;
+    round=ids ? {ids,index,submit:0,reject:0,skip:0,removed:index} : null;
     showDraft(item);
   }
   function showDraft(item) {
+    const advancing=!!draft;
     draft=item;
+    if (dialog.open) dialog.close();
+    openReview(item,advancing);
+    $('#review-editor').append(form);
+    $('#mail-actions').append(roundTools);
     // A second click from the previous action must not approve the next draft.
     actionDelay=setTimeout(()=>{ actionDelay=null; updateActions(); },500);
     updateActions();
@@ -160,8 +165,6 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
     clean=JSON.stringify(values());
     info.textContent='';
     describe(); preview(true); showSource();
-    if (!dialog.open) dialog.showModal();
-    dialog.scrollTop=0;
     $('#toggle-preview').focus({preventScroll:true});
   }
   function closeDraft() {
@@ -169,6 +172,8 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
     clearTimeout(actionDelay);
     actionDelay=null;
     updateActions();
+    dialog.append(form);
+    dialog.querySelector('.dialog-top').insertBefore(roundTools,dialog.querySelector('[data-close]'));
     draft=null;
     round=null;
     roundTools.hidden=true;
@@ -207,9 +212,9 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
       }
       const summary=[`已送审 ${active.submit} 篇`,`退回 ${active.reject} 篇`,`稍后处理 ${active.skip} 篇`];
       if (active.removed) summary.push(`已移出待办 ${active.removed} 篇`);
-      closeDraft(); dialog.close();
+      closeDraft();
+      finishReview(expired ? '' : interruption+summary.join(' · '));
       if (expired) notify('登录已过期，请先保存手写笔记，再退出并重新登录。');
-      else active.finish(interruption+summary.join(' · '));
     } finally { setBusy(false); }
   }
   skip.onclick=()=>{
@@ -217,9 +222,12 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
     if (dirty() && !confirm('放弃这次未保存的修改？原稿会保留在待确认列表。')) return;
     advance('skip');
   };
+  function canLeave() {
+    if (form.getAttribute('aria-busy')==='true') return false;
+    return !draft || !dirty() || confirm('放弃未保存的修改？原草稿仍在消息中。');
+  }
   function leave() {
-    if (draft && dirty() && !confirm('放弃未保存的修改？原草稿仍在消息中。')) return;
-    closeDraft(); dialog.close();
+    if (canLeave()) dialog.close();
   }
   dialog.querySelector('[data-close]').onclick=leave;
   dialog.oncancel=event=>{event.preventDefault();if (form.getAttribute('aria-busy')!=='true') leave();};
@@ -241,7 +249,7 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
     setBusy(true); info.textContent='正在提交…';
     try {
       const result = await (await api('/api/drafts'+(id?'/'+id:''),token,payload,'POST',key)).json();
-      if (token!==session().token || item!==draft || !dialog.open) return;
+      if (token!==session().token || item!==draft || (!item && !dialog.open)) return;
       setBusy(false);
       if (decision==='create') {
         attempt=null; reset(); review(result); info.textContent='已存为私稿，请确认署名和全文。';
@@ -251,7 +259,7 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
       } else if (round) {
         await advance(decision);
       } else {
-        closeDraft(); dialog.close();
+        closeDraft(); finishReview();
         notify(decision==='submit'?'已送交平台审核，可在审核记录查看进度。':'已退回草稿');
       }
       onChange();
@@ -260,7 +268,8 @@ export function setupWriter({avatar, api, session, manage, login, notify, busy, 
     } finally { setBusy(false); }
   }
   reject.onclick=()=>{ if (draft && confirm('退回这篇草稿？未保存的修改会丢失。')) decide('reject'); };
-  return {describe,preview,review,closeDraft,
+  return {describe,preview,review,closeDraft,canLeave,
+    draftId:()=>draft?.id,
     hasUnsaved:()=>dirty() || !!previous && previous.clean!==JSON.stringify(previous.data),
     markClean:()=>{showSource();attempt=null;clean=JSON.stringify(values());},
     validate(saveOnly) {

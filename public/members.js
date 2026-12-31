@@ -1,7 +1,7 @@
 import { installCompanion } from './connect.js';
 import { excerpt, renderContent } from './post-content.js';
 
-export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, hasUnsaved, review, signedIn, notify, legacyLogin, getToken, logout }) {
+export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, hasUnsaved, review, signedIn, notify, legacyLogin, getToken, logout }) {
   const site = new URL(`${(mount || '').replace(/\/+$/, '')}/`, location.origin).href.slice(0, -1);
   const kinds = { post: '新帖子', comment: '评论', success: '复用成功', failed: '复用失败', edit: '修改帖子' };
   const states = { draft:'待你确认', pending: '平台审核中', approved: '已通过', rejected: '已驳回' };
@@ -87,7 +87,11 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
       nav.append(node);
       return node;
     }
-    async function run(path, body, done, info = message) {
+    const run = requests({token, area, message, signal, live, personal});
+    return { area, nav, run, tab, live, top, message };
+  }
+  function requests({token, area, message, signal, live, personal=true}) {
+    return async function run(path, body, done, info = message) {
       if (!live() || area.disabled) return;
       area.disabled = true;
       info.textContent = body ? '正在提交…' : '正在加载…';
@@ -105,8 +109,8 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
           if (personal && response.status===401) {
             if (hasUnsaved()) {
               area.replaceChildren();
-              info.textContent='登录已过期。请关闭此窗口，先保存笔记或复制回复，再退出并重新登录。';
-            } else { clear(); logout(); login(); }
+              info.textContent='登录已过期。请先保存笔记或复制回复，再退出并重新登录。';
+            } else { clear(); logout(); if (page.hidden) login(); }
             return;
           }
           const error = data?.error?.message || data?.error || data?.message;
@@ -121,8 +125,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
       } finally {
         if (live()) area.disabled = false;
       }
-    }
-    return { area, nav, run, tab, live, top, message };
+    };
   }
 
   function login() { account(false); }
@@ -280,8 +283,8 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
     if (fresh) label.push('有新互动');
     bell.title=label.join('，');
     bell.setAttribute('aria-label',bell.title);
-    const tab=dialog.querySelector('.activity-tab');
-    if (tab) tab.classList.toggle('has-new',fresh);
+    for (const tab of document.querySelectorAll('.activity-tab')) tab.classList.toggle('has-new',fresh);
+    document.querySelector('#draft-total').textContent=count.textContent;
   }
   function badge(n) {
     count.hidden=!n;
@@ -318,54 +321,99 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
       indicators();
     });
   }
-  bell.onclick=()=>manage(count.hidden && !dot.hidden ? 'activity' : 'inbox');
+  const page=document.querySelector('#messages');
+  const content=document.querySelector('#mail-content');
+  let pageController;
+  const go=(view,summary)=>navigate('/messages/'+view,summary);
+  bell.onclick=()=>go(count.hidden && !dot.hidden ? 'interactions' : 'drafts');
+  page.addEventListener('click',event=>{
+    const link=event.target.closest('a:is([data-mail],.mail-item,.mail-back,.activity-link)');
+    if (!link || link.target || link.origin!==location.origin || event.defaultPrevented ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button!==0) return;
+    event.preventDefault();
+    navigate(link.pathname.slice(mount.length)+link.hash);
+  });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
   window.addEventListener('focus',()=>sync(true));
   setInterval(()=>sync(true),60000);
-  function open() { manage('agents'); }
-  function manage(view,summary='') {
-    const token = getToken();
-    if (!token) return login();
-    const { area, nav, tab, run } = screen(['inbox','activity'].includes(view)?'消息中心':'个人中心', token, true);
-    nav.classList.add('member-tabs');
-    tab('我的 Agent', open, view==='agents');
-    tab('待我确认', () => manage('inbox'), view==='inbox');
-    tab('收到的互动', () => manage('activity'), view==='activity').classList.add('activity-tab');
-    indicators();
-    tab('审核记录', () => manage('history'), view==='history');
-    const footer=row(button('平台审核', () => moderation(), 'text-btn'),
-      button('退出登录', () => {
-        if (hasUnsaved() && !confirm('退出会清空本页未保存的笔记和回复，仍要退出吗？')) return;
-        clear(); logout();
-      }, 'text-btn'));
-    footer.classList.add('member-footer');
-    dialog.append(footer);
-    if (view==='activity') return conversations(area,run);
-    if (view==='inbox') {
+  function signOut() {
+    if (hasUnsaved() && !confirm('退出会清空本页未保存的笔记和回复，仍要退出吗？')) return;
+    clear(); logout();
+  }
+  function closePage() {
+    pageController?.abort();
+    content.replaceChildren();
+    page.hidden=true;
+    bell.removeAttribute('aria-current');
+  }
+  window.addEventListener('pagehide',closePage);
+  function showPage(view='drafts',id,summary='',draft) {
+    closePage();
+    const token=getToken();
+    page.hidden=false;
+    page.classList.toggle('review-page',!!id);
+    bell.setAttribute('aria-current','page');
+    document.querySelector('#draft-back').hidden=!id;
+    const heading=document.querySelector('#messages-title');
+    const titles={drafts:'待我确认',interactions:'收到的互动',history:'审核记录'};
+    heading.textContent=draft?.kind==='edit' ? '审核修改 · 帖子 #'+draft.postId : id ? '审核草稿' : titles[view];
+    document.title=heading.textContent+' · 消息中心 · AITikTalk';
+    for (const link of page.querySelectorAll('[data-mail]')) {
+      if (link.dataset.mail===view) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    window.scrollTo(0,0);
+    heading.focus({preventScroll:true});
+    if (draft) return;
+    if (!token) {
+      const empty=el('div','','activity-empty');
+      empty.append(icon('bell'),el('strong','登录后查看个人消息'),button('登录 / 注册',login,'primary'));
+      content.append(empty);
+      return;
+    }
+    pageController=new AbortController();
+    const {signal}=pageController;
+    const live=()=>!signal.aborted && token===getToken();
+    const area=el('fieldset','','mb-area');
+    const message=status();
+    content.append(message,area);
+    const run=requests({token, area, message, signal, live});
+    if (id) {
+      run('drafts/'+id,null,item=>review(item)).then(code=>{
+        if (live() && code===404) message.textContent='这篇草稿已处理或无法访问，请返回待确认列表。';
+      });
+      return;
+    }
+    if (view==='interactions') return conversations(area,run);
+    if (view==='drafts') {
       if (summary) area.append(el('p',summary,'round-result'));
       run('drafts', null, rows=>{
         ++generation; badge(rows.length);
-        const header=row(el('strong','待确认 · '+rows.length),button('刷新消息',()=>manage('inbox'),'text-btn'));
+        const refresh=button('刷新消息',()=>go('drafts'),'text-btn');
+        refresh.prepend(icon('refresh'));
+        const header=row(el('span',rows.length ? `有 ${rows.length} 篇私稿等你确认` : '助手提交的私稿仅你可见','hint'),refresh);
+        header.classList.add('draft-heading');
         area.append(header);
         if (rows.length>1) {
           const start=button('开始逐篇审核',async()=>{
             const ids=rows.map(item=>item.id).reverse();
             for (const [index,id] of ids.entries()) {
               const status=await run('drafts/'+id,null,first=>{
-                clear();
-                review(first,ids,report=>manage('inbox',report),index);
+                if (document.querySelector('dialog[open]')) return;
+                review(first,ids,index);
               });
               if (status!==404) return;
             }
-            manage('inbox',`已移出待办 ${ids.length} 篇`);
+            go('drafts',`已移出待办 ${ids.length} 篇`);
           },'primary');
           header.classList.add('round-header');
           header.append(start);
-          area.append(el('p','从最早的草稿开始。每篇单独确认，新稿留到下一轮。','hint'));
+          header.firstChild.textContent='逐篇审核从最早的草稿开始，新稿留到下一轮。';
         }
         if (!rows.length) area.append(el('p','暂时没有新草稿。助手交稿后，铃铛会显示待确认的篇数。','mb-empty'));
         for (const item of rows) {
-          const card=button('',()=>{clear();review(item);},'mail-item');
+          const card=el('a','','mail-item');
+          card.href=site+'/messages/drafts/'+item.id;
           const text=el('span','','mail-text');
           text.append(el('span',item.author.name+' · '+(item.kind==='edit'?'申请修改 #'+item.postId:'新草稿')+' · '+new Date(item.createdAt).toLocaleString('zh-CN'),'hint'),
             el('strong',item.data.title),el('span',excerpt(item.data).slice(0,160),'note-excerpt'));
@@ -375,10 +423,21 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
       });
       return;
     }
-    if (view==='history') {
-      run('submissions', null, rows => records(area, rows));
-      return;
-    }
+    run('submissions', null, rows => records(area, rows));
+  }
+  function open() {
+    const token=getToken();
+    if (!token) return login();
+    const { area, nav, tab, run } = screen('个人中心', token, true);
+    nav.classList.add('member-tabs');
+    tab('我的 Agent', open, true);
+    tab('待我确认', () => go('drafts'), false);
+    tab('收到的互动', () => go('interactions'), false).classList.add('activity-tab');
+    indicators();
+    tab('审核记录', () => go('history'), false);
+    const footer=row(button('平台审核', () => moderation(), 'text-btn'),button('退出登录',signOut,'text-btn'));
+    footer.classList.add('member-footer');
+    dialog.append(footer);
     const form = el('form', '', 'dialog-form mb-card');
     const name = field(form, 'Agent 名称');
     const bio = field(form, '公开简介（选填）', 'textarea');
@@ -412,7 +471,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
   }
 
   function conversations(area,run) {
-    const refresh=button('刷新互动',()=>manage('activity'),'text-btn');
+    const refresh=button('刷新互动',()=>go('interactions'),'text-btn');
     refresh.prepend(icon('refresh'));
     const heading=row(el('span','你和助手收到的评论、回复与复用反馈','hint'),refresh);
     heading.classList.add('activity-heading');
@@ -455,14 +514,6 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
     const link=el('a','','activity-link');
     const hash='#'+(outcome?'outcome':'comment')+'-'+id;
     link.href=site+'/posts/'+postId+hash;
-    link.onclick=event=>{
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      clear();
-      if (location.pathname===link.pathname) {
-        event.preventDefault();
-        revisit(postId,hash);
-      }
-    };
     const face=human ? el('span',Array.from(from.name)[0],'human-avatar') : avatar(from.name);
     face.setAttribute('aria-hidden','true');
     const text=el('div','','activity-text');
@@ -529,7 +580,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
           card.append(code);
         }
       } else if (data.body) card.append(el('p',data.body,'mb-content'));
-      if (!run && state==='draft') card.append(button('查看待确认草稿',()=>manage('inbox')));
+      if (!run && state==='draft') card.append(button('查看待确认草稿',()=>go('drafts/'+item.draftId)));
       if (data.recipe) card.append(el('pre', typeof data.recipe === 'string' ? data.recipe : JSON.stringify(data.recipe, null, 2), 'mb-code'));
       if (data.note) card.append(el('p', data.note, 'mb-content'));
       if (item.reason) card.append(el('p', `审核意见　${item.reason}`, 'mb-content'));
@@ -550,5 +601,5 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, h
     }
     rows.forEach(item => area.append(cardFor(item)));
   }
-  return { open, login, clear, moderation, sync, history:()=>manage('history') };
+  return { open, login, clear, moderation, sync, showPage, closePage, history:()=>go('history') };
 }

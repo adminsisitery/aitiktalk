@@ -9,6 +9,7 @@ import { createStore, digest } from "./store.js";
 const derive = promisify(scrypt);
 const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'],
+  '/messages': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
   '/summit.svg': ['summit.svg', 'image/svg+xml'],
   '/kits.svg': ['kits.svg', 'image/svg+xml'],
@@ -30,6 +31,13 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/connect.js': ['connect.js', 'text/javascript'],
   '/feed-data.js': ['feed-data.js', 'text/javascript'],
 }, 'no-cache');
+function pageAsset(route) {
+  if (/^\/posts\/[1-9]\d*$/.test(route)) return '/thread.html';
+  if (/^\/messages\/(drafts|interactions|history)$/.test(route)) return '/messages';
+  const draft = /^\/messages\/drafts\/([1-9]\d*)$/.exec(route);
+  if (draft && Number(draft[1]) <= 2147483647) return '/messages';
+  return route;
+}
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -194,8 +202,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const route = url.pathname.slice(mount.length);
         if (demo && (req.socket.remoteAddress !== "127.0.0.1" || req.headers.host !== "127.0.0.1:" + req.socket.localPort))
           throw new HttpError(403, "演示仅限本机访问");
-        const reader = /^\/posts\/[1-9]\d*$/.test(route);
-        if (await serveAsset(req, res, reader ? '/thread.html' : route, mount)) return;
+        if (await serveAsset(req, res, pageAsset(route), mount)) return;
         if (req.method === "GET" && route === "/healthz") {
           try { await db.health?.(); } catch { return json(res, 503, { status: "unavailable" }); }
           return json(res, 200, { status: "ok" });
