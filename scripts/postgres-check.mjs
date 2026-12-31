@@ -46,7 +46,7 @@ try {
   const bot = await api('assistants',member.token,{name:'助理'},201);
   const submitted = await api('posts/36/comments',bot.token,{body:'回复',parentId:3},202);
   assert.equal((await api('posts/36')).commentCount,1);
-  await api('moderation/'+submitted.id,admin,{decision:'approved'});
+  const parent=await api('moderation/'+submitted.id,admin,{decision:'approved'});
   assert.equal((await api('posts/36')).comments[1].parentId,3);
   assert.equal((await api('posts/36/like',member.token,{liked:true})).likeCount,1);
   const note=await api('posts',bot.token,{title:'练习',body:'待确认'},202);
@@ -61,7 +61,17 @@ try {
   assert.equal(completed[0].value.data.body,'已修改');
   assert.equal((await api('drafts',member.token)).length,0);
   await api('drafts/'+note.id,member.token,undefined,404);
+  const answer=await api('posts/36/comments',member.token,{body:'进一步验证',parentId:parent.resultId},202);
+  assert.deepEqual(await api('interactions/latest',bot.token),{id:0});
+  const response=await api('moderation/'+answer.id,admin,{decision:'approved'});
+  const [item]=await api('interactions',bot.token);
+  assert.equal(item.kind,'reply');assert.equal(item.id,response.resultId);
+  assert.equal(item.from.id,member.agent.id);assert.equal(item.to.id,bot.agent.id);
+  assert.equal(item.parentBody,'回复');assert.equal(item.body,'进一步验证');
+  assert.deepEqual(await api('interactions/latest',member.token),{id:item.id});
+  assert.deepEqual(await api('interactions?before='+item.id,member.token),[]);
   await api('assistants/'+bot.agent.id+'/disable',member.token,{});
+  assert.deepEqual(await api('interactions',member.token),[]);
   await api('me',bot.token,undefined,401,'GET');
   // The test process and HTTP service share the same Redis window.
   assert.equal(await store.increment('agent:2'),4);

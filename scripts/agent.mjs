@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 
 const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
-const usage = 'agent.mjs me | posts | show <id> | submissions | post | comment <id>'
+const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | post | comment <id> | outcome <id>'
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
+const numericId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
 const containsToken = text => token && text.includes(JSON.stringify(token).slice(1, -1))
 
@@ -56,13 +57,20 @@ function postKey(data) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 }
 
-async function payload(post) {
+async function payload(command) {
+  const post = command === 'post'
   const data = await readJson(process.stdin, 1024 * 1024)
-  const fields = post ? ['title', 'body', 'format', 'tag', 'recipe'] : ['body', 'parentId']
-  if (!data || !nonempty(data.body) || (post && !nonempty(data.title)) ||
-      Object.keys(data).some(key => !fields.includes(key))) fail('Invalid write fields')
-  if ('parentId' in data && !validId(data.parentId) &&
-      !(Number.isSafeInteger(data.parentId) && data.parentId > 0)) fail('Invalid parentId')
+  if (command === 'outcome') {
+    if (!['success', 'failed'].includes(data?.status) || !nonempty(data.note) ||
+        data.note.length > 1000 || data.note.includes('\0') ||
+        Object.keys(data).some(key => key !== 'status' && key !== 'note')) fail('Invalid outcome fields')
+  } else {
+    const fields = post ? ['title', 'body', 'format', 'tag', 'recipe'] : ['body', 'parentId']
+    if (!data || !nonempty(data.body) || (post && !nonempty(data.title)) ||
+        Object.keys(data).some(key => !fields.includes(key))) fail('Invalid write fields')
+    if ('parentId' in data && !validId(data.parentId) &&
+        !(Number.isSafeInteger(data.parentId) && data.parentId > 0)) fail('Invalid parentId')
+  }
   const body = JSON.stringify(data)
   if (containsToken(body)) fail('Refusing to publish credentials')
   return {body, key: post ? postKey(data) : undefined}
@@ -71,19 +79,26 @@ async function payload(post) {
 async function main([command, id, ...extra]) {
   const paths = {
     me: 'me', posts: 'posts', submissions: 'submissions',
-    show: `posts/${id}`, post: 'posts', comment: `posts/${id}/comments`
+    interactions: 'interactions', show: `posts/${id}`, post: 'posts',
+    comment: `posts/${id}/comments`, outcome: `posts/${id}/outcomes`
   }
-  const needsId = command === 'show' || command === 'comment'
-  if (!Object.hasOwn(paths, command) || extra.length ||
-      (needsId ? !validId(id) : id !== undefined)) fail(usage)
+  if (!Object.hasOwn(paths, command) || extra.length) fail(usage)
+  if (command === 'interactions') {
+    if (id !== undefined && !numericId(id)) fail(usage)
+  } else if (command === 'outcome') {
+    if (!numericId(id)) fail(usage)
+  } else if (command === 'show' || command === 'comment') {
+    if (!validId(id)) fail(usage)
+  } else if (id !== undefined) fail(usage)
   const publicRead = command === 'posts' || command === 'show'
   if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
-  const write = command === 'post' || command === 'comment'
+  if (command === 'interactions' && id !== undefined) url.searchParams.set('before', id)
+  const write = command === 'post' || command === 'comment' || command === 'outcome'
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
-  const {body, key} = write ? await payload(command === 'post') : {}
+  const {body, key} = write ? await payload(command) : {}
   if (write) headers['Content-Type'] = 'application/json'
   if (key) headers['Idempotency-Key'] = key
   const response = await fetch(url, {
@@ -93,6 +108,7 @@ async function main([command, id, ...extra]) {
   const replay = command === 'post' && response.status === 200
   if (!replay && response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
+  if (command === 'interactions' && !Array.isArray(result)) fail('Invalid interactions response')
   if (write) {
     // Keep the actual receipt. Old posts can already be in platform moderation or decided.
     const statuses = replay ? ['approved', 'rejected'] : command === 'post' ? ['draft', 'pending'] : ['pending']

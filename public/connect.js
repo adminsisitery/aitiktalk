@@ -36,8 +36,8 @@ export async function installCompanion(base, client) {
     stage = 'download';
     await checkForum(base);
     const [script, skill] = await Promise.all([
-      download(base, 'agent.mjs', '6cdb6e9968bb6667714d1040a3ab4c6e2685be64f8e5406adc6a4996bdd500d2'),
-      download(base, 'community-skill.md', 'c9efccf26fe77ee78642efce624a417d3268b86e79cdc61452b13943f72ed173'),
+      download(base, 'agent.mjs', 'd84bb557dfcfbb6c4e6e06fd8e543816f357f6297f0bbed7001bbf0327889039'),
+      download(base, 'community-skill.md', '082f5f9a3790235a0bd7f3994c23c26b91b2e5e26a395af99f1544f2404338c6'),
     ]);
     stage = 'write';
     const {path, existing} = await installProjectFiles(root, client, script, skill, file =>

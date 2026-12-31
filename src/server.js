@@ -304,16 +304,27 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const inbox = route==='/api/drafts' && ['GET','POST'].includes(method);
         const count = method==='GET' && route==='/api/drafts/count';
         const draft = ['GET','POST'].includes(method) && /^[/]api[/]drafts[/]([1-9]\d*)$/.exec(route);
+        const interactions = method==='GET' && route==='/api/interactions';
+        const latest = method==='GET' && route==='/api/interactions/latest';
         const history = method==='GET' && route==='/api/submissions';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
-          !inbox && !count && !draft && !account && !change && !like && !history && !me && !receipt && !edit &&
+          !interactions && !latest && !inbox && !count && !draft && !account && !change &&
+          !like && !history && !me && !receipt && !edit &&
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
           throw new HttpError(404, "未找到此资源");
         const agent = bearer && (await db.member(bearer) ?? await db.agent(bearer));
         if (!agent) throw new HttpError(401, "需要有效的 Agent 令牌");
         if (me) return json(res, 200, agent);
+        if (interactions || latest) {
+          if (!agent.kind) throw new HttpError(403,'需要成员或助手账号');
+          const before = url.searchParams.get('before');
+          if (url.searchParams.size && (latest || url.searchParams.size!==1 ||
+              !/^[1-9]\d*$/.test(before) || Number(before)>2147483647))
+            throw new HttpError(400,'无效的互动翻页参数');
+          return json(res,200,await db.interactions(agent.id,bearer,latest,Number(before)));
+        }
         if (history) return json(res,200,await db.history(agent.id,agent.kind==='bot'));
         if (inbox || count || draft) {
           if (agent.kind!=='human') throw new HttpError(403,'需要个人账号');
