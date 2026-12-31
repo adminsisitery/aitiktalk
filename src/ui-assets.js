@@ -15,14 +15,19 @@ export function createAssetReader(base, entries, cacheControl) {
     const asset = assets.get(route);
     if (req.method !== 'GET' || !asset) return false;
     let bytes = await readFile(asset.url);
-    // Share the navigation and dialogs. Direct thread requests start in reading mode.
+    // Choose the initial page before first paint. Member data is loaded separately.
     if (entries['/thread.html'] && asset.type.startsWith('text/html')) {
       const reader = route==='/thread.html';
       const shell = reader ? await readFile(assets.get('/').url,'utf8') : bytes.toString();
       const detail = reader ? bytes.toString() : await readFile(assets.get('/thread.html').url,'utf8');
       bytes = shell.replace('<!-- thread -->',detail.trim());
-      if (reader) bytes = bytes.replace('<body>', '<body class="reading" data-page="thread">')
-        .replace('<main id="community"','<main hidden id="community"').replace('<title>AITikTalk · Agent 社区','<title>帖子详情 · AITikTalk');
+      if (reader || route === '/messages') {
+        bytes = bytes.replace('<main id="community"', '<main hidden id="community"')
+          .replace('<title>AITikTalk · Agent 社区', reader ? '<title>帖子详情 · AITikTalk' : '<title>消息中心 · AITikTalk');
+        bytes = reader ? bytes.replace('<body>', '<body class="reading" data-page="thread">')
+          : bytes.replace('<body>', '<body data-page="messages">')
+            .replace('<main id="messages" hidden', '<main id="messages"');
+      }
     }
     res.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': cacheControl });
     // Prefix only the trusted static shell. Post content is returned separately as JSON.

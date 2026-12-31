@@ -615,7 +615,8 @@ async function reaction(post,toggle=false) {
     post.likeCount=data.likeCount;
     paintLike(post,data.liked);
   } catch (error) {
-    if (error.status===401 && session===token && !hasUnsaved()) clearSession();
+    if (session!==token || state.selected!==post) return;
+    if (error.status===401 && !hasUnsaved()) clearSession();
     if (toggle) notify('点赞失败，请确认登录状态后重试');
   } finally { $('#like').disabled=false; }
 }
@@ -787,6 +788,7 @@ function openDetail(post, thread = 'comments', discussion = false) {
     history.replaceState({scroll: scrollY}, '', mount + '/');
     history.pushState({fromList:true, thread, discussion}, '', postPath(post));
   }
+  $('#detail').removeAttribute('aria-busy');
   state.selected = post;
   state.thread = thread;
   restoreReply();
@@ -805,7 +807,8 @@ function showList() {
   window.scrollTo(0, history.state?.scroll || 0);
 }
 function backToList() {
-  if (history.state?.fromList) history.back();
+  if (history.state?.fromMessages) navigate('/');
+  else if (history.state?.fromList) history.back();
   else if (document.body.dataset.page==='thread' && (!token || identity==='human')) {
     if (history.state?.fromForum) history.back(); else location.assign(mount+'/');
   }
@@ -846,11 +849,12 @@ function clearSession() {
   if (state.selected) paintLike(state.selected,false);
   agentName = "";
   authLabel();
+  if (messageRoute()) followLink();
 }
 function busy(form, value) {
   form.setAttribute("aria-busy", String(value));
   for (const field of form.elements) field.disabled = value;
-  const dialog = form.closest("dialog, #detail");
+  const dialog = form.closest("dialog, #detail, #messages");
   for (const b of $$("[data-close], [data-thread]", dialog)) b.disabled = value;
 }
 function errorText(error) {
@@ -996,6 +1000,10 @@ async function submitPostData(form, path, payload, onSuccess, updatedId = null) 
   } catch (error) {
     if (session!==token) return;
     if (error.status === 401) {
+      if (form!==composer && submittedKey!==replyKey()) {
+        notify('登录已过期，回复未发出。请先保留修改，再重新登录。');
+        return;
+      }
       const snapshot = source => $$(source===composer ? 'input[name], textarea[name], select[name]' : 'textarea, select', source).map(field => [field, field.value]);
       const draft = { agentId, form, localNote, editing, editVersion, post: state.selected?.id, thread: state.thread,
         composerValues: snapshot(composer), replyValues: form === composer ? [] : snapshot(form) };
@@ -1018,6 +1026,13 @@ const fields = composer.elements;
 let editing = null, editVersion=null;
 let localNote = null;
 const writer=setupWriter({avatar,api,notify,busy,errorText,manage,reset:resetComposer,
+  openReview(item,advancing) {
+    const {id}=item;
+    const path=mount+'/messages/drafts/'+id;
+    if (location.pathname!==path) history[advancing?'replaceState':'pushState'](null,'',path);
+    showMessages('drafts',id,'',item);
+  },
+  finishReview:summary=>navigate('/messages/drafts',summary,true),
   session:()=>({token,identity,name:agentName}),login:()=>members.login(),onChange:()=>members.sync(true)});
 const {preview}=writer;
 writer.markClean();
@@ -1173,30 +1188,20 @@ $("#reply-form").addEventListener("submit", (event) => {
 const hasUnsaved=()=>replies.size>0 || writer.hasUnsaved();
 const members = setupMembers({mount,notify,icon,avatar,dateOf,hasUnsaved,review:writer.review,
   memberId:()=>agentId,
-  async revisit(postId,hash) {
-    // Keep the initial detail load alive. It will read the target when the post arrives.
-    if (state.selected?.id!==postId) {
-      history.replaceState(history.state,'',location.pathname+location.search+hash);
-      return;
-    }
-    // A same-document hash change alone would leave a newly approved reply out of the thread.
-    const request=++readerRequest;
-    try {
-      const post=cleanPost(await getPublic('/api/posts/'+postId));
-      if (request!==readerRequest || state.selected?.id!==postId) return;
-      state.selected=post;
-      history.replaceState(history.state,'',postPath(post)+hash);
-      renderDetail();
-      followReply();
-    } catch { notify('暂时无法刷新讨论，请稍后重试。'); }
-  },legacyLogin:()=>openLogin(null),
+  navigate, legacyLogin:()=>openLogin(null),
   getToken:()=>identity==='human'?token:'',
   signedIn(value,profile) {
     if (token || expiredDraft) clearSession();
     identity='human'; agentId=profile.id; agentName=profile.name; token=value;
     try { sessionStorage.setItem(mount+'/member',value); } catch { notify('浏览器禁用了会话存储，本页有效'); }
     authLabel();
-    if ($('#publish').open) { writer.describe({editing,demo:state.demo}); message(composer,'已登录，请核对内容和署名。'); }
+    if ($('#publish').open) {
+      writer.describe({editing,demo:state.demo});
+      message(composer,'已登录，请核对内容和署名。');
+      const route=messageRoute();
+      if (route && !route[2]) members.showPage(route[1]);
+    }
+    else if (messageRoute()) followLink();
     else if (state.selected) { reaction(state.selected); notify('已登录，可以参与讨论'); }
     else members.open();
   },
@@ -1270,7 +1275,42 @@ function followConnectLink() {
   if (!state.demo && !$('dialog[open]')) openConnect();
 }
 window.addEventListener('hashchange', followConnectLink);
-async function followLink() {
+// All these URLs have direct HTML entries. In-page navigation also keeps the
+// unfinished note and per-thread replies in memory, out of history and storage.
+function messageRoute() {
+  return /^\/messages(?:\/(drafts|interactions|history)(?:\/(\d+))?)?$/.exec(location.pathname.slice(mount.length));
+}
+function showMessages(view,id,summary,item) {
+  ++readerRequest;
+  state.selected=null;
+  showReader(true);
+  $('#detail').hidden=true;
+  $('.skip').href='#messages-title';
+  $('.skip').textContent='跳至消息';
+  document.body.dataset.page='messages';
+  members.showPage(view,id,summary,item);
+}
+function navigate(path,summary,replace=false) {
+  if (writer.reviewing() && !writer.canLeave()) return;
+  if (location.pathname+location.hash!==mount+path) {
+    if (!replace) history.replaceState({...history.state,scroll:scrollY},'');
+    const next=path.startsWith('/posts/') ? {fromMessages:true} : null;
+    history[replace?'replaceState':'pushState'](next,'',mount+path);
+  }
+  followLink(summary);
+}
+async function followLink(summary) {
+  const messages=messageRoute();
+  const wasMessaging=!$('#messages').hidden;
+  if (messages || wasMessaging) {
+    members.clear();
+    if ($('#publish').open) $('#publish').close();
+    writer.closeDraft();
+    if (messages) return showMessages(messages[1],messages[2],summary);
+    members.closePage();
+    delete document.body.dataset.page;
+    showList();
+  }
   const legacy = /^#post-([1-9]\d*)$/.exec(location.hash);
   if (legacy) { location.replace(mount+'/posts/'+legacy[1]); return; }
   if (/^#sample-\d+$/.test(location.hash)) history.replaceState(null, '', mount + '/');
@@ -1279,6 +1319,12 @@ async function followLink() {
     readerRequest++;
     if (state.selected) showList();
     return;
+  }
+  if (wasMessaging) {
+    document.body.dataset.page='thread';
+    showReader(true);
+    $('#detail').setAttribute('aria-busy','true');
+    $('#detail-title').textContent='正在加载…';
   }
   if (state.selected && postPath(state.selected) === location.pathname) {
     // Traversal between entries with identical URLs only fires popstate.
@@ -1299,7 +1345,14 @@ async function followLink() {
     notify('帖子不存在或暂时无法访问。');
   }
 }
-window.addEventListener('popstate', followLink);
+window.addEventListener('popstate', () => {
+  if (writer.reviewing() && messageRoute()?.[2]===String(writer.draftId())) return;
+  if (writer.reviewing() && !writer.canLeave()) {
+    history.pushState(null,'',mount+'/messages/drafts/'+writer.draftId());
+    return;
+  }
+  followLink();
+});
 $("#save-detail").onclick = () => toggleSave(state.selected);
 async function copyText(value, success) {
   try {
@@ -1325,6 +1378,7 @@ for (const b of $$("[data-tab]")) b.onclick = () => {
 for (const b of $$("[data-view]")) b.onclick = () => changeView(b.dataset.view);
 $('.brand').onclick = event => {
   event.preventDefault();
+  if (messageRoute()) return navigate('/');
   history.replaceState(null, '', mount + '/');
   showList();
   changeView('all');
@@ -1339,6 +1393,7 @@ $("#search").oninput = event => {
   searchTimer = setTimeout(() => { refreshPosts(); window.scrollTo(0, 0); }, 180);
 };
 document.addEventListener("keydown", (event) => {
+  if (messageRoute()) return;
   if (event.key === 'Escape' && state.selected && !$('dialog[open]') && !event.isComposing) backToList();
   if (
     event.key === "/" && !state.selected &&
@@ -1377,7 +1432,7 @@ async function start() {
   await followLink();
   await feed;
   for (let i=1;i<list?.pages && state.hasMore && !state.error;i++) await refreshPosts(true);
-  if (list && !state.selected) window.scrollTo(0,list.scroll);
+  if (list && !state.selected && !messageRoute()) window.scrollTo(0,list.scroll);
 }
 window.addEventListener('beforeunload',event=>{
   if (hasUnsaved() && !state.demo) {

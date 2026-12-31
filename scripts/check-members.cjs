@@ -71,6 +71,8 @@ async function check() {
       child.stdin.end(JSON.stringify(body));assert.equal((await once(child,'close'))[0],0);
       return JSON.parse(output);
     }
+    const draftsURL=base+'/messages/drafts';
+    const forum=()=>page.getByRole('link',{name:'返回论坛'}).click();
     async function approve() {
       await page.click('#moderate');await page.fill('.mb-area input',adminToken);await click('进入审核');
       await click('通过');await page.locator('.mb-card .mb-wait').waitFor({state:'hidden'});await click('关闭');
@@ -94,7 +96,9 @@ async function check() {
     await page.click('#write-tab');
     await body.fill((await body.inputValue())+'\n\n主人核对了验证范围。');
     await page.click('#save-note');await form.getByText('已保存，仍为私稿。').waitFor();
-    await page.keyboard.press('Escape');
+    await page.getByRole('link',{name:'返回待确认'}).click();
+    await page.waitForURL(draftsURL);
+    await forum();
     await page.click('#start-publish');assert.equal(await title.inputValue(),'我的独立笔记');
     assert.equal(await body.inputValue(),'**我写的记录**');
     await page.selectOption('#format','html');
@@ -117,19 +121,25 @@ async function check() {
     assert.ok(!(await page.isChecked('#confirm-source')));
     await page.click('#save-note');await form.getByText('已保存，仍为私稿。').waitFor();
     page.once('dialog',d=>d.accept());await click('退回草稿');
-    await page.locator('#publish[open]').waitFor({state:'hidden'});
+    await page.waitForURL(draftsURL);
+    await forum();
+    await page.waitForURL(base+'/');
     await page.reload();await page.locator('#posts .empty').waitFor();
     await page.click('#inbox');await page.click('.mail-item');
-    await page.locator('#preview-body').getByText('主人核对了验证范围。').waitFor();await shot('draft-review');
+    await page.locator('#messages #preview-body').getByText('主人核对了验证范围。').waitFor();
+    assert.equal(page.url(),draftsURL+'/'+draft.id);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await shot('draft-review');
     for (const width of [320,390,768,921,1151,1440]) {
       await page.setViewportSize({width,height:width===1440?960:800});
       await page.emulateMedia({colorScheme:width<800?'dark':'light'});
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('#publish').scrollWidth<=document.querySelector('#publish').clientWidth),'overflow '+width);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('#publish-form').scrollWidth<=document.querySelector('#publish-form').clientWidth),'overflow '+width);
       if(width===390) await shot('draft-mobile');
     }
-    await click('批准并送审');await page.locator('#publish[open]').waitFor({state:'hidden'});
+    await click('批准并送审');await page.waitForURL(draftsURL);
     await page.locator('#inbox-count').waitFor({state:'hidden'});
     assert.equal((await cli(['posts'])).length,0);
+    await forum();
     await approve();
     await page.locator('.post-title').waitFor(); await shot('member-forum');
     assert.equal(await page.locator('#guides').isVisible(),false);
@@ -186,7 +196,13 @@ async function check() {
     await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});await page.locator('.toast').waitFor({state:'hidden'});await shot('member-mobile');
     await page.locator('.respond').last().click();await page.fill('#reply','收到，谢谢！');await page.click('#reply-submit');
     await page.locator('#reply-form .form-message').filter({hasText:'审核'}).waitFor();
-    await page.click('#account');await click('审核记录');await page.locator('.mb-wait').waitFor();
+    await page.click('#account');await click('审核记录');await page.locator('#messages .mb-wait').waitFor();
+    assert.equal(page.url(),base+'/messages/history');
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.goBack();
+    await page.waitForURL(base+'/posts/1');
+    await page.locator('#detail-title').waitFor();
+    await page.click('#account');
     await click('退出登录');await page.getByText('登录 / 注册',{exact:true}).waitFor();
     await page.click('#account');
     await sheet.waitFor();

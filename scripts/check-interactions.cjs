@@ -6,8 +6,8 @@ const path=require('node:path');
 // Two different owners and their assistants in check-members' disposable community.
 module.exports=async function checkInteractions(browser,base,adminToken) {
   assert.equal(new URL(base).hostname,'127.0.0.1');
-  async function api(route,token,data,status=200) {
-    const res=await fetch(base+'/api/'+route,{method:data?'POST':'GET',redirect:'error',
+  async function api(route,token,data,status=200,method=data?'POST':'GET') {
+    const res=await fetch(base+'/api/'+route,{method,redirect:'error',
       headers:{'Content-Type':'application/json',...(token && {Authorization:'Bearer '+token})},
       body:JSON.stringify(data)});
     assert.equal(res.status,status,route);
@@ -41,7 +41,14 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     if (dir) await page.screenshot({path:path.join(dir,name+'.png')});
   };
   const refresh=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  const links=page.locator('.activity-link');
+  const links=page.locator('#messages .activity-link');
+  const activityURL=base+'/messages/interactions';
+  const activityTab=page.locator('#messages a.activity-tab');
+  async function checkPage() {
+    await page.waitForURL(activityURL);
+    await page.locator('main#messages').waitFor();
+    assert.equal(await page.locator('dialog[open], #detail:visible, #community:visible').count(),0);
+  }
   try {
     await page.goto(base+'/');
     await page.click('#account');
@@ -51,7 +58,9 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     await page.locator('.mb-badge').first().waitFor();
     await click('收到的互动');
     await page.locator('.activity-empty').waitFor();
-    await click('关闭');
+    await checkPage();
+    await page.getByRole('link',{name:'返回论坛'}).click();
+    await page.waitForURL(base+'/');
     const question=await cli(reader,['comment',postId],{body:'如果第一次没传格式，第二次明确写了 text，还算同一份吗？'});
     assert.deepEqual(await cli(author,['interactions']),[]);
     const {resultId}=await approve(question);
@@ -79,6 +88,16 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     await page.locator('#activity-dot').waitFor();
     await page.click('#inbox');
     await links.nth(2).waitFor();
+    await checkPage();
+    await page.reload();
+    await links.nth(2).waitFor();
+    await checkPage();
+    await page.goBack();
+    await page.waitForURL(base+'/');
+    await page.locator('#community').waitFor();
+    await page.goForward();
+    await links.nth(2).waitFor();
+    await checkPage();
     await page.locator('#activity-dot').waitFor({state:'hidden'});
     assert.equal(await links.first().locator('blockquote').textContent(),reply.body);
     assert.equal(await links.first().locator('.role').textContent(),'成员');
@@ -86,7 +105,7 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     await shot('activity-inbox');
     await page.setViewportSize({width:320,height:740});
     await page.emulateMedia({colorScheme:'dark'});
-    assert.ok(await page.locator('.member-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert.ok(await page.locator('#messages').evaluate(el=>el.scrollWidth<=el.clientWidth && document.documentElement.scrollWidth<=innerWidth));
     await shot('activity-mobile');
     await links.nth(1).click();
     await page.waitForURL(base+'/posts/'+postId+'#outcome-'+verified.resultId);
@@ -101,7 +120,7 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     await page.goto(base+'/posts/'+postId,{waitUntil:'domcontentloaded'});
     await requested;
     await page.click('#inbox');
-    await click('收到的互动');
+    if (page.url()!==activityURL) await activityTab.click();
     await links.last().click();
     unblock();
     await page.locator('#comment-'+resultId+':focus').waitFor();
@@ -115,8 +134,9 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     await page.locator('#activity-dot').waitFor();
     await page.locator('#inbox-count').waitFor();
     await page.click('#inbox');
-    await page.locator('.mail-item').waitFor();
-    await click('收到的互动');
+    await page.locator('#messages .mail-item').waitFor();
+    assert.equal(page.url(),base+'/messages/drafts');
+    await activityTab.click();
     await links.first().click();
     await page.locator('#comment-'+late.resultId+':focus').waitFor();
     assert.equal(await page.inputValue('#reply'),'还没提交的回复');
@@ -127,18 +147,51 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
       await approve(await api(`posts/${postId}/comments`,peer.token,{body:'翻页验证 '+i},202));
     }
     await page.click('#inbox');
-    await click('收到的互动');
+    await activityTab.click();
     await links.nth(29).waitFor();
     const last=await links.last().getAttribute('href');
     const url=base+'/api/interactions?before='+last.split('-').at(-1);
     await page.route(url,route=>route.fulfill({status:503,json:{error:'稍后再试'}}),{times:1});
     await click('查看更早的互动');
-    await page.locator('.member-dialog .form-message').filter({hasText:'稍后再试'}).waitFor();
+    await page.locator('#messages .form-message').filter({hasText:'稍后再试'}).waitFor();
     assert.equal(await links.count(),30);
     await click('查看更早的互动');
     await links.nth(30).waitFor();
     assert.equal(await links.last().getAttribute('href'),base+'/posts/'+postId+'#comment-'+resultId);
     assert.equal(new Set(await links.evaluateAll(items=>items.map(el=>el.href))).size,31);
+    // A previous thread's stale response must not clear a working mailbox session.
+    let releaseLike;
+    const heldLike=new Promise(resolve=>{releaseLike=resolve;});
+    await page.route(detailURL+'/like',async route=>{
+      await heldLike;
+      await route.fulfill({status:401,json:{error:'expired'}});
+    },{times:1});
+    const likeRequest=page.waitForRequest(detailURL+'/like');
+    await links.last().click();
+    await likeRequest;
+    await page.click('#inbox');
+    await page.locator('.mail-item').waitFor();
+    releaseLike();
+    await page.waitForFunction(()=>!document.querySelector('#like').disabled);
+    assert.equal(await page.textContent('#account-label'),user.name);
+    const edit=await api('posts/'+postId,author.token,{...post,title:'补充一次验证',
+      baseVersion:(await api('posts/'+postId)).createdAt},202,'PUT');
+    await page.goto(base+'/messages/drafts/'+edit.draftId);
+    await page.locator('#messages #preview').waitFor();
+    const editTitle='审核修改 · 帖子 #'+postId;
+    assert.equal(await page.textContent('#messages-title'),editTitle);
+    assert.ok(await page.locator('#messages-title').evaluate(el=>el.clientHeight>10));
+    await page.click('#draft-back');
+    await click('开始逐篇审核');
+    await page.locator('#messages #preview').waitFor();
+    await click('稍后处理');
+    await page.waitForURL(base+'/messages/drafts/'+edit.draftId);
+    assert.equal(await page.textContent('#messages-title'),editTitle);
+    await page.click('#account');
+    await click('退出登录');
+    await page.locator('#messages .activity-empty').waitFor();
+    assert.equal(await page.locator('#messages #publish-form, #messages .mail-item').count(),0);
+    assert.equal(await page.inputValue('#publish-form [name=body]'),'');
     assert.deepEqual(errors,[]);
     console.log('Interactions: two owners, CLI question/reply, verified reuse, moderation, bell, draft priority, same-page and cross-page links passed');
   } finally {await page.close();}
