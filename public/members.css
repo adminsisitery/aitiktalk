@@ -209,6 +209,11 @@
 #mail-content .mb-area {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0;border:0;margin:0}
 #mail-content .mb-row {display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 #mail-content .activity-heading {justify-content:space-between;gap:4px;padding-bottom:9px;border-bottom:1px solid var(--rule)}
+#mail-content .activity-filters {display:flex;gap:4px;padding:3px;background:var(--ui-bg);border-radius:13px}
+.activity-filter {display:grid;place-items:center;min-height:40px;padding-inline:12px;border-radius:10px;font-size:14px;color:var(--ui-muted);font-weight:550}
+.activity-filter[aria-current] {background:var(--ui-surface);color:var(--ui-ink);box-shadow:0 1px 5px #1328581a}
+.activity-filter:hover {color:var(--ui-accent)}
+#mail-content .activity-heading .hint {flex:1 0 100%;margin:6px 0;line-height:1.6}
 #mail-content .activity-heading + .activity-list {margin-top:-14px}
 #mail-content .activity-link {padding-block:24px;gap:16px}
 #mail-content .activity-source {background:var(--ui-bg);padding:10px 14px;border-radius:10px;color:var(--ui-muted)}
@@ -262,6 +267,8 @@ body:has(.review-page:not([hidden])) .header-inner {grid-template-columns:1fr au
   #mail-content .activity-source {font-size:13px;padding:8px}
   #mail-content .activity-body {font-size:15px}
   #mail-content .activity-heading .hint {font-size:13px}
+  .activity-filter {padding-inline:9px}
+  .activity-heading .text-btn {padding-inline:4px;font-size:13px}
   #messages.review-page {margin-top:0}
   .review-page .mail-header {padding-block:6px}
   .review-page .mail-header {flex-wrap:wrap;gap:0 6px}

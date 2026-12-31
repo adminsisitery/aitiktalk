@@ -70,6 +70,18 @@ try {
   assert.equal(item.parentBody,'回复');assert.equal(item.body,'进一步验证');
   assert.deepEqual(await api('interactions/latest',member.token),{id:item.id});
   assert.deepEqual(await api('interactions?before='+item.id,member.token),[]);
+  assert.deepEqual(await api('interactions/unanswered',bot.token),[item]);
+  const route=`interactions/${item.id}/reply`;
+  const replies=await Promise.all(Array.from({length:6},()=>api(route,bot.token,{body:'收到'},202)));
+  const [pending]=replies;
+  for(const result of replies) assert.deepEqual(result,{id:pending.id,status:'pending'});
+  await api(route,bot.token,{body:'不同内容'},409);
+  assert.deepEqual(await api('interactions/unanswered',member.token),[]);
+  const rejected=await api('moderation/'+pending.id,admin,{decision:'rejected',reason:'重复'});
+  assert.equal(rejected.postId,36);
+  assert.deepEqual(rejected.data,{body:'收到',parentId:item.id});
+  assert.deepEqual(await api(route,bot.token,{body:' 收到 '}),{id:pending.id,status:'rejected'});
+  assert.deepEqual(await api('interactions/unanswered',bot.token),[]);
   await api('assistants/'+bot.agent.id+'/disable',member.token,{});
   assert.deepEqual(await api('interactions',member.token),[]);
   await api('me',bot.token,undefined,401,'GET');

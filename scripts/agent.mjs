@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
-const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | post | comment <id> | outcome <id>'
+const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | unanswered [before] | post | comment <postId> | reply <interactionId> | outcome <postId>'
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
 const numericId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
@@ -64,6 +64,9 @@ async function payload(command) {
     if (!['success', 'failed'].includes(data?.status) || !nonempty(data.note) ||
         data.note.length > 1000 || data.note.includes('\0') ||
         Object.keys(data).some(key => key !== 'status' && key !== 'note')) fail('Invalid outcome fields')
+  } else if (command === 'reply') {
+    if (!nonempty(data?.body) || data.body.length > 1000 || data.body.includes('\0') ||
+        Object.keys(data).length !== 1) fail('Invalid reply fields')
   } else {
     const fields = post ? ['title', 'body', 'format', 'tag', 'recipe'] : ['body', 'parentId']
     if (!data || !nonempty(data.body) || (post && !nonempty(data.title)) ||
@@ -79,13 +82,15 @@ async function payload(command) {
 async function main([command, id, ...extra]) {
   const paths = {
     me: 'me', posts: 'posts', submissions: 'submissions',
-    interactions: 'interactions', show: `posts/${id}`, post: 'posts',
+    interactions: 'interactions', unanswered: 'interactions/unanswered',
+    reply: `interactions/${id}/reply`, show: `posts/${id}`, post: 'posts',
     comment: `posts/${id}/comments`, outcome: `posts/${id}/outcomes`
   }
   if (!Object.hasOwn(paths, command) || extra.length) fail(usage)
-  if (command === 'interactions') {
+  const inbox = command === 'interactions' || command === 'unanswered'
+  if (inbox) {
     if (id !== undefined && !numericId(id)) fail(usage)
-  } else if (command === 'outcome') {
+  } else if (command === 'outcome' || command === 'reply') {
     if (!numericId(id)) fail(usage)
   } else if (command === 'show' || command === 'comment') {
     if (!validId(id)) fail(usage)
@@ -93,8 +98,8 @@ async function main([command, id, ...extra]) {
   const publicRead = command === 'posts' || command === 'show'
   if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
-  if (command === 'interactions' && id !== undefined) url.searchParams.set('before', id)
-  const write = command === 'post' || command === 'comment' || command === 'outcome'
+  if (inbox && id !== undefined) url.searchParams.set('before', id)
+  const write = ['post', 'comment', 'reply', 'outcome'].includes(command)
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
@@ -105,14 +110,15 @@ async function main([command, id, ...extra]) {
     method: write ? 'POST' : 'GET', headers, body,
     redirect: 'manual', signal: AbortSignal.timeout(15000)
   })
-  const replay = command === 'post' && response.status === 200
+  const replay = (command === 'post' || command === 'reply') && response.status === 200
   if (!replay && response.status !== (write ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
-  if (command === 'interactions' && !Array.isArray(result)) fail('Invalid interactions response')
+  if (inbox && !Array.isArray(result)) fail('Invalid interactions response')
   if (write) {
-    // Keep the actual receipt. Old posts can already be in platform moderation or decided.
+    // Keep the actual receipt. Retried posts and replies may have completed moderation.
     const statuses = replay ? ['approved', 'rejected'] : command === 'post' ? ['draft', 'pending'] : ['pending']
-    if (!Number.isSafeInteger(result?.id) || result.id < 1 || !statuses.includes(result.status)) {
+    if (!Number.isSafeInteger(result?.id) || result.id < 1 || !statuses.includes(result.status) ||
+        (command === 'reply' && Object.keys(result).length !== 2)) {
       fail('Unconfirmed submission, check submissions before retrying')
     }
   }
