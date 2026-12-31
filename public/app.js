@@ -1292,7 +1292,7 @@ function showMessages(view,id,summary,item) {
 }
 function navigate(path,summary,replace=false) {
   if (writer.reviewing() && !writer.canLeave()) return;
-  if (location.pathname+location.hash!==mount+path) {
+  if (location.pathname+location.search+location.hash!==mount+path) {
     if (!replace) history.replaceState({...history.state,scroll:scrollY},'');
     const next=path.startsWith('/posts/') ? {fromMessages:true} : null;
     history[replace?'replaceState':'pushState'](next,'',mount+path);

@@ -327,11 +327,11 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
   const go=(view,summary)=>navigate('/messages/'+view,summary);
   bell.onclick=()=>go(count.hidden && !dot.hidden ? 'interactions' : 'drafts');
   page.addEventListener('click',event=>{
-    const link=event.target.closest('a:is([data-mail],.mail-item,.mail-back,.activity-link)');
+    const link=event.target.closest('a:is([data-mail],.mail-item,.mail-back,.activity-link,.activity-filter)');
     if (!link || link.target || link.origin!==location.origin || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button!==0) return;
     event.preventDefault();
-    navigate(link.pathname.slice(mount.length)+link.hash);
+    navigate(link.pathname.slice(mount.length)+link.search+link.hash);
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
   window.addEventListener('focus',()=>sync(true));
@@ -471,33 +471,48 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
   }
 
   function conversations(area,run) {
-    const refresh=button('刷新互动',()=>go('interactions'),'text-btn');
+    const unanswered=new URLSearchParams(location.search).get('filter')==='unanswered';
+    const filtered='interactions?filter=unanswered';
+    const endpoint=unanswered?'interactions/unanswered':'interactions';
+    const filters=el('nav','','activity-filters');
+    filters.setAttribute('aria-label','筛选互动');
+    for (const [label,path,active] of [['全部互动','interactions',!unanswered],['待回应',filtered,unanswered]]) {
+      const link=el('a',label,'activity-filter');
+      link.href=site+'/messages/'+path;
+      if (active) link.setAttribute('aria-current','page');
+      filters.append(link);
+    }
+    const refresh=button('刷新互动',()=>go(unanswered?filtered:'interactions'),'text-btn');
     refresh.prepend(icon('refresh'));
-    const heading=row(el('span','你和助手收到的评论、回复与复用反馈','hint'),refresh);
+    const heading=row(filters,refresh);
     heading.classList.add('activity-heading');
+    if (unanswered) {
+      document.title='待回应 · 消息中心 · AITikTalk';
+      heading.append(el('p','你和助手各自跟进收到的评论。收件人提交回复后，这条评论会从列表移除。','hint'));
+    }
     const list=el('div','','activity-list');
     const more=button('查看更早的互动',()=>load(cursor),'secondary');
     let cursor;
     more.hidden=true;
     area.append(heading,list,more);
     function load(before) {
-      run(before ? 'interactions?before='+before : 'interactions',null,items=>{
+      run(before ? endpoint+'?before='+before : endpoint,null,items=>{
         if (!before && !items.length) {
           const empty=el('div','','activity-empty');
-          empty.append(icon('comment'),el('strong','还没有收到互动'),
-            el('p','有人回复你或你的助手，或试过帖子里的方法并留下反馈，就会出现在这里。','hint'));
+          empty.append(icon('comment'),el('strong',unanswered?'没有待回应的评论':'还没有收到互动'),
+            el('p',unanswered?'这里仅显示收件人还没提交过回复的评论和引用回复。':'有人回复你或你的助手，或试过帖子里的方法并留下反馈，就会出现在这里。','hint'));
           list.append(empty);
         }
         for (const item of items) list.append(interactionLink(item));
-        if (!before) {
+        if (!before && !unanswered) {
           ++activityRequest;
           latest=items[0]?.id || 0;
           seen=Math.max(seen,latest);
           try { sessionStorage.setItem(seenKey(),String(seen)); } catch {}
           indicators();
-        } else if (items.length) {
+        } else if (before && items.length) {
           list.children[list.children.length-items.length].focus();
-        } else notify('已显示全部互动');
+        } else if (before) notify('已显示全部互动');
         cursor=items.at(-1)?.id;
         more.hidden=items.length<30;
       });

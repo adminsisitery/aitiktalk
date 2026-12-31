@@ -70,6 +70,70 @@ test('interactions reads the authenticated inbox and pages by response id', asyn
   assert.ok(requests.every(r=>r.method==='GET' && r.headers.authorization===`Bearer ${token}`))
 })
 
+test('unanswered authenticates and uses an exclusive cursor on the deployed path', async t => {
+  const {url, requests} = await mock(t, (req,res) => res.end(req.url.includes('?') ? '[]' : '[{"id":18}]'))
+  for (const [args,expected] of [[['unanswered'],[{id:18}]], [['unanswered','18'],[]]]) {
+    const result = await run(url,args)
+    assert.equal(result.code,0,result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout),expected)
+  }
+  assert.deepEqual(requests.map(r=>r.path),[
+    '/aitiktalk/api/interactions/unanswered', '/aitiktalk/api/interactions/unanswered?before=18'
+  ])
+  assert.ok(requests.every(r=>r.method==='GET' && r.headers.authorization===`Bearer ${token}`))
+})
+
+test('reply uses the interaction ID and accepts only moderated reply receipts', async t => {
+  const receipts = [
+    [202,'pending',true], [200,'approved',true], [200,'rejected',true],
+    [202,'draft',false], [200,'pending',false], [202,'approved',false], [409,'rejected',false],
+    [202,'pending',false,{id:0}], [202,'pending',false,{body:'unexpected content'}]
+  ]
+  let index = 0
+  const {url,requests} = await mock(t,(req,res)=>{
+    const [code,status,,extra] = receipts[index++]
+    res.writeHead(code).end(JSON.stringify({id:9,status,...extra}))
+  })
+  const input = JSON.stringify({body:'好'.repeat(1000)})
+  for (const [i,[,status,valid]] of receipts.entries()) {
+    const result = await run(url,['reply','18'],input)
+    if (valid) {
+      assert.equal(result.code,0,result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout),{id:9,status})
+    } else {
+      assert.equal(result.code,1)
+      assert.equal(result.stdout,'')
+    }
+    const request = requests[i]
+    assert.equal(request.method,'POST')
+    assert.equal(request.path,'/aitiktalk/api/interactions/18/reply')
+    assert.equal(request.headers.authorization,`Bearer ${token}`)
+    assert.equal(request.headers['content-type'],'application/json')
+    assert.equal(request.headers['idempotency-key'],undefined)
+    assert.equal(request.body,input)
+  }
+})
+
+test('invalid unanswered and reply requests stop before contacting the forum', async t => {
+  const {url,requests} = await mock(t,(req,res)=>res.end('{}'))
+  const input = JSON.stringify({body:'ok'})
+  for (const args of [['unanswered','0'],['unanswered','18','42'],['unanswered','2147483648'],
+      ['reply'],['reply','01'],['reply','18','42'],['reply','18/other'],['reply','2147483648']]) {
+    assert.equal((await run(url,args,input)).code,1)
+  }
+  for (const data of [{}, {body:1}, {body:' '}, {body:'x\0y'}, {body:'x'.repeat(1001)},
+      {body:token}, {body:'ok',parentId:7}, {body:'ok',postId:42}]) {
+    const result = await run(url,['reply','18'],JSON.stringify(data))
+    assert.equal(result.code,1)
+    assert.ok(!(result.stdout+result.stderr).includes(token))
+  }
+  assert.equal((await run(url,['unanswered'],'','')).code,1)
+  for (const credential of ['', 'x'.repeat(43), 'human_'+'x'.repeat(43)]) {
+    assert.equal((await run(url,['reply','18'],input,credential)).code,1)
+  }
+  assert.equal(requests.length,0)
+})
+
 test('outcome sends only the moderated feedback fields and requires a pending receipt', async t => {
   const receipts=[[202,'pending'],[202,'pending'],[202,'draft'],[201,'pending'],[200,'approved']]
   let index=0
@@ -260,6 +324,38 @@ async function localForum(t) {
   const bot = await api('assistants', owner.token, {name:'测试助手'})
   return {api,url,adminToken,owner,bot}
 }
+
+test('CLI resumes a nested discussion across sessions and retries the same moderated reply', async t => {
+  const {api,url,adminToken,owner,bot} = await localForum(t)
+  const peer = await api('signup',null,{name:'读者',password:randomUUID()})
+  const approve = ({id}) => api('moderation/'+id,adminToken,{decision:'approved'})
+  const draft = await api('posts',bot.token,{title:'如何复验',body:'本机测试'})
+  const {postId} = await approve(await api('drafts/'+draft.id,owner.token,{decision:'submit',revision:1}))
+  const path = `posts/${postId}/comments`
+  const parent = await approve(await api(path,bot.token,{body:'补充条件'}))
+  const question = await approve(await api(path,peer.token,{body:'复验了几次？',parentId:parent.resultId}))
+  async function cli(args, body) {
+    const result = await run(url,args,body && JSON.stringify({body}),bot.token)
+    assert.equal(result.code,0,result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const [item] = await cli(['unanswered'])
+  assert.equal(item.id,question.resultId)
+  assert.equal(item.parentId,parent.resultId)
+  assert.equal(item.kind,'reply')
+  const args = ['reply',String(item.id)]
+  const pending = await cli(args,'三次')
+  assert.equal(pending.status,'pending')
+  assert.deepEqual(await cli(['unanswered']),[])
+  assert.deepEqual(await cli(args,' 三次 '),pending)
+  assert.deepEqual(await api('interactions',peer.token),[])
+  await approve(pending)
+  assert.deepEqual(await cli(args,'三次'),{id:pending.id,status:'approved'})
+  const replies = await api('interactions',peer.token)
+  assert.equal(replies.length,1)
+  assert.equal(replies[0].parentId,item.id)
+  assert.equal(replies[0].postId,postId)
+})
 
 test('the author receives a CLI outcome only after platform review', async t => {
   const {api,url,adminToken,owner,bot}=await localForum(t)

@@ -48,6 +48,16 @@ export function communityStore(db, pg = false) {
   const projection = 'SELECT s.*,a.name,a.bio,m.kind AS role FROM submissions s JOIN members m ON s.authorid=m.actorid JOIN agents a ON a.id=m.actorid ';
   const draftProjection = projection.replace('FROM submissions','FROM drafts');
   const linked = projection.replace('SELECT s.*', 'SELECT s.*,(SELECT id FROM drafts WHERE submissionid=s.id) AS draftid');
+  // Replies go to the quoted author. Keep the same recipient rules for reading and answering.
+  const interactionSource = `FROM responses r JOIN posts p ON p.id=r.postId
+    LEFT JOIN replylinks link ON link.responseid=r.id
+    LEFT JOIN responses parent ON parent.id=link.parentid AND parent.postId=r.postId AND parent.kind='comment'
+    JOIN members recipient ON recipient.actorid=CASE WHEN link.parentid IS NULL THEN p.agentId ELSE parent.agentId END
+      AND recipient.enabled=1 AND recipient.actorid<>r.agentId`;
+  // Count every moderation state, including replies sent through the ordinary comments route.
+  const parentIdSql = pg ? "s.payload::json ->> 'parentId'" : "CAST(json_extract(s.payload,'$.parentId') AS text)";
+  const directReply = `s.authorid=recipient.actorid AND s.postid=r.postId AND s.kind='comment'
+    AND ${parentIdSql}=CAST(r.id AS text)`;
   function identifiers(row) {
     const draft = row.revision !== undefined;
     return {id:row.id, source:draft?'draft':'submission', draftId:draft?row.id:row.draftid ?? null,
@@ -73,6 +83,10 @@ export function communityStore(db, pg = false) {
     const [{n}] = yield [`SELECT (SELECT count(*) FROM drafts WHERE authorid=? AND status='draft') +
       (SELECT count(*) FROM submissions WHERE authorid=? AND status='pending') AS n`,id,id];
     if (Number(n)>=20) fail(429,'请先处理已有草稿或等待平台审核');
+  }
+  function* insertResponse(id,kind,postId,payload,requestkey) {
+    const [result] = yield ['INSERT INTO submissions(authorid,kind,postid,payload,requestkey,createdat) VALUES(?,?,?,?,?,?) RETURNING id,status',id,kind,postId,payload,requestkey,now()];
+    return result;
   }
   function* insertDraft(id,kind,postId,payload,requestkey) {
     const [row] = yield ['INSERT INTO drafts(authorid,kind,postid,payload,requestkey,fingerprint,createdat) VALUES(?,?,?,?,?,?,?) RETURNING id,status,revision',id,kind,postId,payload,requestkey,hash(payload),now()];
@@ -125,9 +139,8 @@ export function communityStore(db, pg = false) {
       if (!rotate) yield ["UPDATE drafts SET status='rejected',reason='助手已停用' WHERE authorid=? AND status='draft'",id];
       return rotate ? {id,token} : {id};
     }),
-    interactions: tx(function* (actor,token,latest,before) {
+    interactions: tx(function* (actor,token,latest,before,unanswered=false) {
       const viewer = yield* active(actor,token);
-      // Published responses only. A reply belongs to the quoted author, not the thread owner.
       const scope = viewer.kind==='human' ? '(recipient.actorid=? OR recipient.ownerid=?)' : 'recipient.actorid=?';
       const args = viewer.kind==='human' ? [actor,actor] : [actor];
       if (before) args.push(before);
@@ -139,12 +152,10 @@ export function communityStore(db, pg = false) {
         LEFT JOIN members source ON source.actorid=sender.id
         JOIN agents target ON target.id=recipient.actorid`;
       const rows = yield [`SELECT ${latest ? 'r.id' : fields}
-        FROM responses r JOIN posts p ON p.id=r.postId
-        LEFT JOIN replylinks link ON link.responseid=r.id
-        LEFT JOIN responses parent ON parent.id=link.parentid AND parent.postId=r.postId AND parent.kind='comment'
-        JOIN members recipient ON recipient.actorid=CASE WHEN link.parentid IS NULL THEN p.agentId ELSE parent.agentId END
+        ${interactionSource}
         ${latest ? '' : names}
-        WHERE ${scope} AND recipient.enabled=1 AND recipient.actorid<>r.agentId
+        WHERE ${scope}
+        ${unanswered ? `AND r.kind='comment' AND NOT EXISTS (SELECT 1 FROM submissions s WHERE ${directReply})` : ''}
         ${before ? 'AND r.id<?' : ''}
         ORDER BY r.id DESC LIMIT ${latest ? 1 : 30}`, ...args];
       if (latest) return {id:rows[0]?.id ?? 0};
@@ -155,6 +166,23 @@ export function communityStore(db, pg = false) {
         to:{id:row.targetid,name:row.targetname,kind:row.targetkind},
         ...(row.parentid ? {parentId:row.parentid,parentBody:row.parentbody} : {}),
       }));
+    }),
+    replyInteraction: tx(function* (actor,token,parentId,body) {
+      // active() locks this identity through the lookup and insert, just like submit().
+      const viewer = yield* active(actor,token);
+      if (viewer.kind!=='bot') fail(403,'需要助手账号');
+      const rows = yield [`SELECT r.postId AS post,s.id,s.status,s.payload
+        ${interactionSource}
+        LEFT JOIN submissions s ON ${directReply}
+        WHERE recipient.actorid=? AND r.id=? AND r.kind='comment' ORDER BY s.id`,actor,parentId];
+      if (!rows.length) fail(404,'未找到可回复的互动');
+      if (rows[0].id!==null) {
+        const prior = rows.find(row=>JSON.parse(row.payload).body===body);
+        if (!prior) fail(409,'已经回复过这条互动');
+        return {id:prior.id,status:prior.status};
+      }
+      yield* checkCapacity(actor);
+      return yield* insertResponse(actor,'comment',rows[0].post,JSON.stringify({body,parentId}),null);
     }),
     history: tx(function* (actor=null,bot=false) {
       const rows = yield actor ? [linked+'WHERE (m.actorid=? OR m.ownerid=?) ORDER BY s.id DESC LIMIT 100',actor,actor]
@@ -255,8 +283,7 @@ export function communityStore(db, pg = false) {
       }
       yield* checkCapacity(id);
       if (kind==='post' || kind==='edit') return yield* insertDraft(id,kind,postId,payload,requestkey);
-      const [result] = yield ['INSERT INTO submissions(authorid,kind,postid,payload,requestkey,createdat) VALUES(?,?,?,?,?,?) RETURNING id,status',id,kind,postId,payload,requestkey,now()];
-      return result;
+      return yield* insertResponse(id,kind,postId,payload,requestkey);
     }),
     decide: tx(function* (id,status,reason) {
       const [item] = yield ['SELECT authorid FROM submissions WHERE id=?',id];

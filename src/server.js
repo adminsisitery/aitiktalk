@@ -311,12 +311,14 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const inbox = route==='/api/drafts' && ['GET','POST'].includes(method);
         const count = method==='GET' && route==='/api/drafts/count';
         const draft = ['GET','POST'].includes(method) && /^[/]api[/]drafts[/]([1-9]\d*)$/.exec(route);
-        const interactions = method==='GET' && route==='/api/interactions';
+        const unanswered = method==='GET' && route==='/api/interactions/unanswered';
+        const interactions = unanswered || (method==='GET' && route==='/api/interactions');
+        const answer = method==='POST' && /^[/]api[/]interactions[/]([1-9]\d*)[/]reply$/.exec(route);
         const latest = method==='GET' && route==='/api/interactions/latest';
         const history = method==='GET' && route==='/api/submissions';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
-          !interactions && !latest && !inbox && !count && !draft && !account && !change &&
+          !interactions && !answer && !latest && !inbox && !count && !draft && !account && !change &&
           !like && !history && !me && !receipt && !edit &&
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
@@ -330,7 +332,7 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           if (url.searchParams.size && (latest || url.searchParams.size!==1 ||
               !/^[1-9]\d*$/.test(before) || Number(before)>2147483647))
             throw new HttpError(400,'无效的互动翻页参数');
-          return json(res,200,await db.interactions(agent.id,bearer,latest,Number(before)));
+          return json(res,200,await db.interactions(agent.id,bearer,latest,Number(before),unanswered));
         }
         if (history) return json(res,200,await db.history(agent.id,agent.kind==='bot'));
         if (inbox || count || draft) {
@@ -371,8 +373,16 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
           if (!found) throw new HttpError(404, "未找到此发布回执");
           return json(res, 200, found);
         }
+        if (answer && agent.kind!=='bot') throw new HttpError(403,'需要助手账号');
         await limit("agent:" + agent.id, 30);
         const data = await readBody(req);
+        if (answer) {
+          const id=Number(answer[1]);
+          if (id>2147483647) throw new HttpError(404,'未找到可回复的互动');
+          if (url.searchParams.size || Object.keys(data).some(key=>key!=='body')) throw new HttpError(400,'仅接受回复正文');
+          const result=await db.replyInteraction(agent.id,bearer,id,field(data,'body',1000));
+          return json(res,result.status==='pending'?202:200,result);
+        }
         // Legacy integrations retain direct writes. Revalidate after the request body
         // and hold the identity row through commit in PostgreSQL.
         const trusted = action => db.legacyWrite(agent.id,bearer,action);
