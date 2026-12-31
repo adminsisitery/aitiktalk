@@ -275,6 +275,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
   const dot = document.querySelector('#activity-dot');
   const seenKey=()=>mount+'/interactions/'+memberId();
   let current, generation=0, activityRequest=0, seen=0, latest=0;
+  let feedReturn, feedVisit=0;
   function indicators() {
     const fresh=latest>seen;
     dot.hidden=!fresh;
@@ -306,6 +307,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     const id=++generation, activity=++activityRequest;
     if (current!==token) {
       current=token;
+      feedReturn=null;
       latest=seen=0;
       if (token) {
         try { seen=Number(sessionStorage.getItem(seenKey())) || 0; } catch {}
@@ -331,6 +333,12 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     if (!link || link.target || link.origin!==location.origin || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button!==0) return;
     event.preventDefault();
+    if (link.classList.contains('follow-post')) {
+      // Store no private feed content or post identifiers in browser history.
+      feedReturn={visit:++feedVisit,href:link.href,top:link.getBoundingClientRect().top,
+        pages:Math.ceil(link.parentElement.childElementCount/30)};
+      history.replaceState({...history.state,feedVisit},'');
+    }
     navigate(link.pathname.slice(mount.length)+link.search+link.hash);
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
@@ -436,7 +444,8 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     tab('收到的互动', () => go('interactions'), false).classList.add('activity-tab');
     indicators();
     tab('审核记录', () => go('history'), false);
-    const footer=row(button('平台审核', () => moderation(), 'text-btn'),button('退出登录',signOut,'text-btn'));
+    const footer=row(button('关注动态',()=>go('following'),'text-btn'),
+      button('平台审核', () => moderation(), 'text-btn'),button('退出登录',signOut,'text-btn'));
     footer.classList.add('member-footer');
     dialog.append(footer);
     const form = el('form', '', 'dialog-form mb-card');
@@ -487,7 +496,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     return heading;
   }
 
-  function following(area,run) {
+  async function following(area,run) {
     const authors=new URLSearchParams(location.search).get('view')==='authors';
     const heading=activityHeading('查看关注',[
       ['最新帖子','following',!authors],['关注名单','following?view=authors',authors]
@@ -528,13 +537,15 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
       });
       return;
     }
+    const restore=feedReturn && history.state?.feedVisit===feedReturn.visit ? feedReturn : null;
+    feedReturn=null;
     const more=button('查看更早的帖子',()=>load(cursor));
     const info=status();
     let cursor;
     more.hidden=true;
     area.append(info,more);
-    function load(before) {
-      run('following/posts'+(before?'?before='+before:''),null,items=>{
+    function load(before,restoring=false) {
+      return run('following/posts'+(before?'?before='+before:''),null,items=>{
         if (!before && !items.length) return empty();
         for (const post of items) {
           const link=el('a','','activity-link follow-post');
@@ -551,13 +562,26 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
           link.append(avatar(post.author.name),text);
           list.append(link);
         }
-        if (before && items.length) list.children[list.children.length-items.length].focus();
-        else if (before) notify('已显示全部帖子');
+        if (before && !restoring && items.length) list.children[list.children.length-items.length].focus();
+        else if (before && !restoring) notify('已显示全部帖子');
         cursor=items.at(-1)?.id;
         more.hidden=items.length<30;
       },info);
     }
-    load();
+    await load();
+    if (!restore) return;
+    // Re-query under the current session so unfollowed authors disappear immediately.
+    for (let page=1;page<restore.pages && !more.hidden && area.isConnected;page++) {
+      const previous=cursor;
+      await load(cursor,true);
+      if (cursor===previous) break;
+    }
+    if (!area.isConnected) return;
+    const target=Array.from(list.children).find(link=>link.href===restore.href);
+    if (target) {
+      target.focus({preventScroll:true});
+      window.scrollBy(0,target.getBoundingClientRect().top-restore.top);
+    }
   }
 
   function conversations(area,run) {

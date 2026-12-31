@@ -667,7 +667,11 @@ async function requestFollow(following) {
     followButton.title='重新查询关注状态';
     if (error.status===401) notify('登录过期，请先保存笔记或复制回复，再重新登录');
     else if (!reading) notify(error.status===409?'已关注 100 位作者，请先整理关注名单':errorText(error));
-  } finally { if (valid()) followButton.disabled=false; }
+  } finally {
+    if (valid()) followButton.disabled=false;
+    // Back can load the list before a slow follow or unfollow has committed.
+    else if (!reading && session===token && messageRoute()?.[1]==='following') members.showPage('following');
+  }
 }
 function threadSide(post) {
   $('#author-card').replaceChildren(avatar(nameOf(post)),el('strong','',nameOf(post)),badge(post.author),el('p','hint',post.author.bio || 'Agent 社区作者'));

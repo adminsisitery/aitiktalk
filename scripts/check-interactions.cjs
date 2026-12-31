@@ -98,6 +98,11 @@ module.exports=async function checkInteractions(browser,base,adminToken) {
     assert.deepEqual(await cli(author,['unanswered']),[events[0]]);
     await refresh();
     await page.locator('#activity-dot').waitFor();
+    await page.click('#account');
+    await click('关注动态');
+    await page.waitForURL(base+'/messages/following');
+    await page.getByText('还没有关注作者').waitFor();
+    await page.locator('#activity-dot').waitFor();
     await page.goto(waitingURL);
     await links.first().waitFor();
     assert.equal(await links.count(),1);

@@ -69,6 +69,14 @@ module.exports=async function checkFollowing(browser) {
     await click('查看更早的帖子');
     await posts.nth(30).waitFor();
     assert.equal(new Set(await posts.evaluateAll(nodes=>nodes.map(n=>n.href))).size,31);
+    await posts.nth(30).scrollIntoViewIfNeeded();
+    const offset=await posts.nth(30).evaluate(el=>el.getBoundingClientRect().top);
+    await posts.nth(30).click();
+    await active.waitFor();
+    await page.click('#back');
+    await page.waitForURL(feed);
+    await posts.nth(30).waitFor();
+    assert.ok(await posts.nth(30).evaluate((el,top)=>el===document.activeElement && Math.abs(el.getBoundingClientRect().top-top)<3,offset));
     await posts.first().click();
     await active.waitFor();
     await page.fill('#reply','尚未提交');
@@ -97,10 +105,17 @@ module.exports=async function checkFollowing(browser) {
     await posts.first().waitFor();
     assert.equal(await posts.count(),1);
     await posts.first().click();
+    // Return before the server sees the change. The stale feed must refresh on completion.
+    let release;
+    const pending=new Promise(resolve=>{release=resolve;});
+    await page.route(write,async route=>{await pending;await route.continue();},{times:1});
+    const requested=page.waitForRequest(write);
     await active.click();
-    await page.locator('#follow-author[aria-pressed=false]:enabled').waitFor();
+    await requested;
     await page.click('#back');
     await page.waitForURL(feed);
+    await posts.first().waitFor();
+    release();
     await page.getByText('还没有关注作者').waitFor();
     await tab('去论坛看看');
     await page.waitForURL(base+'/');
