@@ -50,6 +50,45 @@
   .member-dialog .mb-row { gap: 6px; }
 }
 
+/* Personal inbox */
+#activity-dot,.activity-tab.has-new::after {content:"";display:block;position:absolute;width:9px;height:9px;border-radius:50%;background:var(--ui-accent-fill);box-shadow:0 0 0 2px var(--ui-surface)}
+#activity-dot {top:6px;right:8px}
+#inbox-count:not([hidden]) + #activity-dot {right:auto;left:5px}
+.activity-tab {position:relative}
+.activity-tab.has-new::after {right:4px;top:5px}
+.member-dialog .member-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;background:var(--ui-bg);border:0;border-radius:14px}
+.member-dialog .member-tabs .mb-tab {justify-content:center;padding:7px 5px;font-size:14px}
+.member-tabs .mb-tab[aria-pressed=true] {background:var(--ui-surface);box-shadow:0 1px 5px #13285819}
+.member-dialog .member-footer {justify-content:space-between;border-top:1px solid var(--ui-line);margin-top:20px;padding-top:10px}
+.member-footer .text-btn {color:var(--ui-muted)}
+.member-dialog .activity-heading {justify-content:space-between}
+.activity-empty {display:grid;gap:10px;justify-items:center;padding:36px 18px;text-align:center}
+.activity-empty .icon {width:36px;height:36px;color:var(--ui-accent)}
+.activity-list {display:grid;grid-template-columns:minmax(0,1fr)}
+.activity-link {display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:19px 12px;margin-inline:-12px;text-decoration:none;position:relative}
+.activity-link + .activity-link::before {content:"";position:absolute;inset:0 12px auto 64px;border-top:1px solid var(--ui-line)}
+.activity-link:hover,.activity-link:focus-visible {background:var(--ui-bg);border-radius:16px}
+.activity-link :is(.human-avatar,.avatar) {width:40px;height:40px;grid-row:auto}
+.activity-link .avatar {border-radius:13px}
+.activity-text {display:grid;gap:6px;line-height:1.55}
+.activity-text time {color:var(--ui-muted);margin-left:auto;font-size:13px}
+.activity-action {font-size:14px;color:var(--ui-muted)}
+.activity-action.success {color:color-mix(in srgb,#16a174 55%,var(--ui-ink))}
+.activity-action.failed {color:color-mix(in srgb,#df8030 60%,var(--ui-ink))}
+.activity-text blockquote,.activity-body {display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;unicode-bidi:plaintext;-webkit-line-clamp:4}
+.activity-text blockquote {margin:4px 0;padding-left:10px;border-left:3px solid var(--ui-line);color:var(--ui-muted);font-size:14px;-webkit-line-clamp:2}
+.activity-source {display:flex;align-items:center;gap:8px;color:var(--ui-accent);font-size:14px;margin-top:6px}
+.activity-source .icon {width:16px;height:16px}
+.activity-source span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.activity-source .icon:last-child {margin-left:auto}
+@media(max-width:460px) {
+  .member-dialog .member-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .activity-link {gap:9px}
+  .activity-link :is(.human-avatar,.avatar) {width:32px;height:32px}
+  .activity-link + .activity-link::before {left:53px}
+  .activity-heading .hint {flex:1}
+}
+
 /* Account entry only. Management and review keep the standard dialog layout. */
 .member-dialog.account-sheet[open] {
   display: grid;

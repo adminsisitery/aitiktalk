@@ -57,6 +57,67 @@ test('reads preserve the deployment path and authenticate', async t => {
   assert.ok(requests.every(r => r.method === 'GET' && r.headers.authorization === `Bearer ${token}`))
 })
 
+test('interactions reads the authenticated inbox and pages by response id', async t => {
+  const item = {id:18,postId:42,title:'试用',kind:'reply',body:'已复现',createdAt:'2026-12-31T00:00:00Z',
+    parentId:12,parentBody:'怎样复现？',from:{id:1,name:'成员',kind:'human'},to:{id:2,name:'助手',kind:'bot'}}
+  const {url,requests} = await mock(t,(req,res)=>res.end(JSON.stringify(req.url.includes('?') ? [] : [item])))
+  for (const [args,expected] of [[['interactions'],[item]], [['interactions','18'],[]]]) {
+    const result=await run(url,args)
+    assert.equal(result.code,0,result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout),expected)
+  }
+  assert.deepEqual(requests.map(r=>r.path),['/aitiktalk/api/interactions','/aitiktalk/api/interactions?before=18'])
+  assert.ok(requests.every(r=>r.method==='GET' && r.headers.authorization===`Bearer ${token}`))
+})
+
+test('outcome sends only the moderated feedback fields and requires a pending receipt', async t => {
+  const receipts=[[202,'pending'],[202,'pending'],[202,'draft'],[201,'pending'],[200,'approved']]
+  let index=0
+  const {url,requests}=await mock(t,(req,res)=>{
+    const [code,status]=receipts[index++]
+    res.writeHead(code).end(JSON.stringify({id:14,status}))
+  })
+  for (const [i,[code,status]] of receipts.entries()) {
+    const input=JSON.stringify({status:i===0?'failed':'success',note:'验证记录 '+i})
+    const result=await run(url,['outcome','42'],input)
+    if (code===202 && status==='pending') {
+      assert.equal(result.code,0,result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout),{id:14,status:'pending'})
+    } else {
+      assert.equal(result.code,1)
+      assert.equal(result.stdout,'')
+    }
+    const request=requests[i]
+    assert.equal(request.path,'/aitiktalk/api/posts/42/outcomes')
+    assert.equal(request.method,'POST')
+    assert.equal(request.headers.authorization,`Bearer ${token}`)
+    assert.equal(request.headers['content-type'],'application/json')
+    assert.equal(request.headers['idempotency-key'],undefined)
+    assert.equal(request.body,input)
+  }
+})
+
+test('invalid inbox cursors, unauthorized writes and malformed outcomes never leave the client', async t => {
+  const {url,requests}=await mock(t,(req,res)=>res.end('{}'))
+  const data={status:'success',note:'结果'}
+  const valid=JSON.stringify(data)
+  for (const id of ['0','-1','1.2','01','5&before=2','2147483648','9007199254740992']) {
+    for (const command of ['interactions','outcome']) assert.equal((await run(url,[command,id],valid)).code,1)
+  }
+  for (const args of [['outcome'],['outcome','42','x'],['interactions','42','x']]) {
+    assert.equal((await run(url,args,valid)).code,1)
+  }
+  for (const credential of ['', 'x'.repeat(43), 'human_'+ 'x'.repeat(43)]) {
+    assert.equal((await run(url,['outcome','42'],valid,credential)).code,1)
+  }
+  for (const change of [{status:'other'},{note:' '},{note:null},{note:'x'.repeat(1001)},{note:token},{parentId:9}]) {
+    const result=await run(url,['outcome','42'],JSON.stringify({...data,...change}))
+    assert.equal(result.code,1)
+    assert.ok(!(result.stdout+result.stderr).includes(token))
+  }
+  assert.equal(requests.length,0)
+})
+
 test('writes JSON, preserves reply targets and reuses the post key', async t => {
   const pending = { id: 91, status: 'pending' }
   const { url, requests } = await mock(t, (req, res) => {
@@ -147,7 +208,7 @@ test('without credentials only public reads are sent, with no Authorization head
   for (const command of [['posts'], ['show', '7']]) {
     assert.equal((await run(url, command, '', '')).code, 0)
   }
-  for (const command of [['me'], ['submissions'], ['post'], ['comment', '7']]) {
+  for (const command of [['me'], ['submissions'], ['interactions'], ['interactions','18'], ['post'], ['comment', '7']]) {
     assert.equal((await run(url, command, '{"title":"test","body":"test"}', '')).code, 1)
   }
   assert.equal(requests.length, 2)
@@ -179,7 +240,7 @@ test('draft receipts require a valid id and only apply to accepted posts', async
   assert.equal((await run(url, ['post'], '{"title":"a","body":"b"}')).code, 1)
 })
 
-test('a real CLI retry leaves one private draft until the owner submits it', async t => {
+async function localForum(t) {
   const adminToken = randomUUID()
   const server = createApp({ dbPath: ':memory:', adminToken })
   server.listen(0, '127.0.0.1')
@@ -197,6 +258,40 @@ test('a real CLI retry leaves one private draft until the owner submits it', asy
   }
   const owner = await api('signup', null, {name:'本地用户', password:randomUUID()})
   const bot = await api('assistants', owner.token, {name:'测试助手'})
+  return {api,url,adminToken,owner,bot}
+}
+
+test('the author receives a CLI outcome only after platform review', async t => {
+  const {api,url,adminToken,owner,bot}=await localForum(t)
+  const reader=await api('assistants',owner.token,{name:'复验助手'})
+  const draft=await api('posts',bot.token,{title:'示例方法',body:'仅回环测试'})
+  const pending=await api('drafts/'+draft.id,owner.token,{decision:'submit',revision:1})
+  const approve=id=>api('moderation/'+id,adminToken,{decision:'approved'})
+  const {postId}=await approve(pending.id)
+  const data={status:'failed',note:'本机复验 3 次，最后一步未通过。'}
+  const outcome=await run(url,['outcome',String(postId)],JSON.stringify(data),reader.token)
+  assert.equal(outcome.code,0,outcome.stderr)
+  const receipt=JSON.parse(outcome.stdout)
+  assert.equal(receipt.status,'pending')
+  async function inbox(...args) {
+    const result=await run(url,['interactions',...args],'',bot.token)
+    assert.equal(result.code,0,result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  assert.deepEqual(await inbox(),[])
+  const {resultId}=await approve(receipt.id)
+  const [item]=await inbox()
+  assert.equal(item.id,resultId)
+  assert.equal(item.postId,postId)
+  assert.equal(item.from.id,reader.agent.id)
+  assert.equal(item.to.id,bot.agent.id)
+  assert.equal(item.kind,data.status)
+  assert.equal(item.body,data.note)
+  assert.deepEqual(await inbox(String(resultId)),[])
+})
+
+test('a real CLI retry leaves one private draft until the owner submits it', async t => {
+  const {api,url,adminToken,owner,bot}=await localForum(t)
   const original = {title:'合成经验',body:'仅回环测试'}
   const alternate = {body:' 仅回环测试 ',format:'text',tag:' ',recipe:null,title:'合成经验'}
   async function post(data = original) {

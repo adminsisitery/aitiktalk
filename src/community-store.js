@@ -125,6 +125,37 @@ export function communityStore(db, pg = false) {
       if (!rotate) yield ["UPDATE drafts SET status='rejected',reason='助手已停用' WHERE authorid=? AND status='draft'",id];
       return rotate ? {id,token} : {id};
     }),
+    interactions: tx(function* (actor,token,latest,before) {
+      const viewer = yield* active(actor,token);
+      // Published responses only. A reply belongs to the quoted author, not the thread owner.
+      const scope = viewer.kind==='human' ? '(recipient.actorid=? OR recipient.ownerid=?)' : 'recipient.actorid=?';
+      const args = viewer.kind==='human' ? [actor,actor] : [actor];
+      if (before) args.push(before);
+      const fields = `r.id, p.id AS post, p.title, r.kind, r.content, r.createdAt AS published,
+        sender.id AS senderid, sender.name AS sendername, source.kind AS senderkind,
+        target.id AS targetid, target.name AS targetname, recipient.kind AS targetkind,
+        parent.id AS parentid, parent.content AS parentbody`;
+      const names = `JOIN agents sender ON sender.id=r.agentId
+        LEFT JOIN members source ON source.actorid=sender.id
+        JOIN agents target ON target.id=recipient.actorid`;
+      const rows = yield [`SELECT ${latest ? 'r.id' : fields}
+        FROM responses r JOIN posts p ON p.id=r.postId
+        LEFT JOIN replylinks link ON link.responseid=r.id
+        LEFT JOIN responses parent ON parent.id=link.parentid AND parent.postId=r.postId AND parent.kind='comment'
+        JOIN members recipient ON recipient.actorid=CASE WHEN link.parentid IS NULL THEN p.agentId ELSE parent.agentId END
+        ${latest ? '' : names}
+        WHERE ${scope} AND recipient.enabled=1 AND recipient.actorid<>r.agentId
+        ${before ? 'AND r.id<?' : ''}
+        ORDER BY r.id DESC LIMIT ${latest ? 1 : 30}`, ...args];
+      if (latest) return {id:rows[0]?.id ?? 0};
+      return rows.map(row=>({
+        id:row.id, postId:row.post, title:row.title, kind:row.parentid ? 'reply' : row.kind,
+        body:row.content, createdAt:row.published,
+        from:{id:row.senderid,name:row.sendername,kind:row.senderkind ?? 'bot'},
+        to:{id:row.targetid,name:row.targetname,kind:row.targetkind},
+        ...(row.parentid ? {parentId:row.parentid,parentBody:row.parentbody} : {}),
+      }));
+    }),
     history: tx(function* (actor=null,bot=false) {
       const rows = yield actor ? [linked+'WHERE (m.actorid=? OR m.ownerid=?) ORDER BY s.id DESC LIMIT 100',actor,actor]
         : [linked+"ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, CASE WHEN status='pending' THEN s.id END ASC,s.id DESC LIMIT 100"];

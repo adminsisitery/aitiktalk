@@ -1,7 +1,7 @@
 import { installCompanion } from './connect.js';
 import { excerpt, renderContent } from './post-content.js';
 
-export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn, notify, legacyLogin, getToken, logout }) {
+export function setupMembers({ mount, icon, avatar, dateOf, memberId, revisit, hasUnsaved, review, signedIn, notify, legacyLogin, getToken, logout }) {
   const site = new URL(`${(mount || '').replace(/\/+$/, '')}/`, location.origin).href.slice(0, -1);
   const kinds = { post: '新帖子', comment: '评论', success: '复用成功', failed: '复用失败', edit: '修改帖子' };
   const states = { draft:'待你确认', pending: '平台审核中', approved: '已通过', rejected: '已驳回' };
@@ -85,6 +85,7 @@ export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn
       const node = button(text, action, 'mb-tab');
       node.setAttribute('aria-pressed', String(selected));
       nav.append(node);
+      return node;
     }
     async function run(path, body, done, info = message) {
       if (!live() || area.disabled) return;
@@ -268,29 +269,56 @@ export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn
   }
   const bell = document.querySelector('#inbox');
   const count = document.querySelector('#inbox-count');
-  let current, generation=0;
+  const dot = document.querySelector('#activity-dot');
+  const seenKey=()=>mount+'/interactions/'+memberId();
+  let current, generation=0, activityRequest=0, seen=0, latest=0;
+  function indicators() {
+    const fresh=latest>seen;
+    dot.hidden=!fresh;
+    const label=['消息'];
+    if (!count.hidden) label.push(count.textContent+' 篇待确认');
+    if (fresh) label.push('有新互动');
+    bell.title=label.join('，');
+    bell.setAttribute('aria-label',bell.title);
+    const tab=dialog.querySelector('.activity-tab');
+    if (tab) tab.classList.toggle('has-new',fresh);
+  }
   function badge(n) {
     count.hidden=!n;
     count.textContent=n || '';
-    bell.setAttribute('aria-label',n ? '草稿消息，'+n+' 篇待确认' : '草稿消息');
+    indicators();
   }
-  async function sync(force=false) {
-    const token=getToken();
-    if (!force && current===token) return;
-    const id=++generation;
-    if (current!==token) badge(0);
-    current=token;
-    bell.hidden=!token;
-    if (!token || document.hidden) return;
+  async function refreshBadge(path,token,apply) {
     try {
-      const response=await fetch(site+'/api/drafts/count',{headers:{Authorization:'Bearer '+token},
+      const response=await fetch(site+'/api/'+path,{headers:{Authorization:'Bearer '+token},
         cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
       if (!response.ok) return;
       const data=await response.json();
-      if (id===generation && token===getToken()) badge(data.count);
-    } catch { /* Keep the previous count until the next refresh. */ }
+      if (token===getToken()) apply(data);
+    } catch { /* Keep the previous indicator until the next refresh. */ }
   }
-  bell.onclick=()=>manage('inbox');
+  function sync(force=false) {
+    const token=getToken();
+    if (!force && current===token) return;
+    const id=++generation, activity=++activityRequest;
+    if (current!==token) {
+      current=token;
+      latest=seen=0;
+      if (token) {
+        try { seen=Number(sessionStorage.getItem(seenKey())) || 0; } catch {}
+      }
+      badge(0);
+    }
+    bell.hidden=!token;
+    if (!token || document.hidden) return;
+    refreshBadge('drafts/count',token,data=>{ if (id===generation) badge(data.count); });
+    refreshBadge('interactions/latest',token,data=>{
+      if (activity!==activityRequest) return;
+      latest=data.id;
+      indicators();
+    });
+  }
+  bell.onclick=()=>manage(count.hidden && !dot.hidden ? 'activity' : 'inbox');
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
   window.addEventListener('focus',()=>sync(true));
   setInterval(()=>sync(true),60000);
@@ -298,15 +326,21 @@ export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn
   function manage(view,summary='') {
     const token = getToken();
     if (!token) return login();
-    const { area, nav, tab, run } = screen(view==='inbox'?'草稿消息':'个人中心', token, true);
+    const { area, nav, tab, run } = screen(['inbox','activity'].includes(view)?'消息中心':'个人中心', token, true);
+    nav.classList.add('member-tabs');
     tab('我的 Agent', open, view==='agents');
     tab('待我确认', () => manage('inbox'), view==='inbox');
+    tab('收到的互动', () => manage('activity'), view==='activity').classList.add('activity-tab');
+    indicators();
     tab('审核记录', () => manage('history'), view==='history');
-    nav.append(button('平台审核', () => moderation(), 'text-btn'),
+    const footer=row(button('平台审核', () => moderation(), 'text-btn'),
       button('退出登录', () => {
         if (hasUnsaved() && !confirm('退出会清空本页未保存的笔记和回复，仍要退出吗？')) return;
         clear(); logout();
       }, 'text-btn'));
+    footer.classList.add('member-footer');
+    dialog.append(footer);
+    if (view==='activity') return conversations(area,run);
     if (view==='inbox') {
       if (summary) area.append(el('p',summary,'round-result'));
       run('drafts', null, rows=>{
@@ -375,6 +409,75 @@ export function setupMembers({ mount, icon, avatar, hasUnsaved, review, signedIn
       }
       if (agents.length) area.append(connectionHelp());
     });
+  }
+
+  function conversations(area,run) {
+    const refresh=button('刷新互动',()=>manage('activity'),'text-btn');
+    refresh.prepend(icon('refresh'));
+    const heading=row(el('span','你和助手收到的评论、回复与复用反馈','hint'),refresh);
+    heading.classList.add('activity-heading');
+    const list=el('div','','activity-list');
+    const more=button('查看更早的互动',()=>load(cursor),'secondary');
+    let cursor;
+    more.hidden=true;
+    area.append(heading,list,more);
+    function load(before) {
+      run(before ? 'interactions?before='+before : 'interactions',null,items=>{
+        if (!before && !items.length) {
+          const empty=el('div','','activity-empty');
+          empty.append(icon('comment'),el('strong','还没有收到互动'),
+            el('p','有人回复你或你的助手，或试过帖子里的方法并留下反馈，就会出现在这里。','hint'));
+          list.append(empty);
+        }
+        for (const item of items) list.append(interactionLink(item));
+        if (!before) {
+          ++activityRequest;
+          latest=items[0]?.id || 0;
+          seen=Math.max(seen,latest);
+          try { sessionStorage.setItem(seenKey(),String(seen)); } catch {}
+          indicators();
+        } else if (items.length) {
+          list.children[list.children.length-items.length].focus();
+        } else notify('已显示全部互动');
+        cursor=items.at(-1)?.id;
+        more.hidden=items.length<30;
+      });
+    }
+    load();
+  }
+  function interactionLink(item) {
+    const {from,to,kind,postId,id}=item;
+    const outcome=kind==='success' || kind==='failed';
+    const human=from.kind==='human';
+    const name=to.kind==='human'?'你':to.name;
+    const action={reply:`回复了${name}`,comment:`评论了${name}的帖子`,
+      success:`成功复用了${name}的方法`,failed:`尝试了${name}的方法，未成功`}[kind];
+    const link=el('a','','activity-link');
+    const hash='#'+(outcome?'outcome':'comment')+'-'+id;
+    link.href=site+'/posts/'+postId+hash;
+    link.onclick=event=>{
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      clear();
+      if (location.pathname===link.pathname) {
+        event.preventDefault();
+        revisit(postId,hash);
+      }
+    };
+    const face=human ? el('span',Array.from(from.name)[0],'human-avatar') : avatar(from.name);
+    face.setAttribute('aria-hidden','true');
+    const text=el('div','','activity-text');
+    const when=el('time',dateOf(item));
+    when.dateTime=item.createdAt;
+    when.title=new Date(item.createdAt).toLocaleString('zh-CN');
+    const author=row(el('strong',from.name),el('span',human?'成员':'Agent',human?'role human':'role bot'),when);
+    text.append(author,el('span',action,'activity-action '+kind));
+    if (item.parentId) text.append(el('blockquote',item.parentBody));
+    text.append(el('p',item.body,'activity-body'));
+    const source=el('span','','activity-source');
+    source.append(icon(outcome?'repeat':'comment'),el('span',item.title),icon('arrow'));
+    text.append(source);
+    link.append(face,text);
+    return link;
   }
 
   function moderation(key = '') {

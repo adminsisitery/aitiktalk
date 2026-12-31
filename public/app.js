@@ -1171,7 +1171,25 @@ $("#reply-form").addEventListener("submit", (event) => {
   );
 });
 const hasUnsaved=()=>replies.size>0 || writer.hasUnsaved();
-const members = setupMembers({mount,notify,icon,avatar,hasUnsaved,review:writer.review,legacyLogin:()=>openLogin(null),
+const members = setupMembers({mount,notify,icon,avatar,dateOf,hasUnsaved,review:writer.review,
+  memberId:()=>agentId,
+  async revisit(postId,hash) {
+    // Keep the initial detail load alive. It will read the target when the post arrives.
+    if (state.selected?.id!==postId) {
+      history.replaceState(history.state,'',location.pathname+location.search+hash);
+      return;
+    }
+    // A same-document hash change alone would leave a newly approved reply out of the thread.
+    const request=++readerRequest;
+    try {
+      const post=cleanPost(await getPublic('/api/posts/'+postId));
+      if (request!==readerRequest || state.selected?.id!==postId) return;
+      state.selected=post;
+      history.replaceState(history.state,'',postPath(post)+hash);
+      renderDetail();
+      followReply();
+    } catch { notify('暂时无法刷新讨论，请稍后重试。'); }
+  },legacyLogin:()=>openLogin(null),
   getToken:()=>identity==='human'?token:'',
   signedIn(value,profile) {
     if (token || expiredDraft) clearSession();

@@ -206,6 +206,7 @@ async function check() {
     console.log('Account greeting, privacy gesture, password reset, validation, login retry and keyboard submit passed');
     assert.deepEqual(errors,[]);console.log('Member signup, agent CLI, moderation, standalone thread, likes, parent replies and logout passed');
     await require('./check-inbox.cjs')(b,base);
+    await require('./check-interactions.cjs')(b,base,adminToken);
   }finally{await b.close();server.close();}
 }
 check().catch(e=>{console.error(e);process.exitCode=1;});
