@@ -81,6 +81,8 @@ docker compose -p aitiktalk-restore exec -T postgres pg_restore --exit-on-error 
 
 ## 已有 PostgreSQL 社区升级会员和审核表
 
+包含关注功能的版本新增 `follows` 表及 `posts_by_author` 索引。即使以前已升级会员表，也需先在副本验证并执行下方升级。应用角色需能查询、插入和删除关注记录。新版健康检查会访问新表，缺表会阻止启动。索引创建可能阻塞帖子写入，请在维护时段完成。回退镜像时保留新增表和索引，避免丢失关注关系。本机 SQLite 在启动时自动建表。
+
 先核实目标实例、当前镜像和可恢复备份。使用受限目录和 umask 077，运行 pg_dump -Fc 并以 pg_restore -l 核对归档。切换镜像前，在 Compose 项目目录对现有数据库执行以下语句，SQL 文件来自匹配版本。
 
     docker compose -p aitiktalk exec -T postgres psql -U postgres -d aitiktalk -v ON_ERROR_STOP=1 --single-transaction < src/forum-upgrade.sql

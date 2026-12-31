@@ -109,7 +109,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
           if (personal && response.status===401) {
             if (hasUnsaved()) {
               area.replaceChildren();
-              info.textContent='登录已过期。请先保存笔记或复制回复，再退出并重新登录。';
+              message.textContent='登录已过期。请先保存笔记或复制回复，再退出并重新登录。';
             } else { clear(); logout(); if (page.hidden) login(); }
             return;
           }
@@ -275,6 +275,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
   const dot = document.querySelector('#activity-dot');
   const seenKey=()=>mount+'/interactions/'+memberId();
   let current, generation=0, activityRequest=0, seen=0, latest=0;
+  let feedReturn, feedVisit=0;
   function indicators() {
     const fresh=latest>seen;
     dot.hidden=!fresh;
@@ -306,6 +307,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     const id=++generation, activity=++activityRequest;
     if (current!==token) {
       current=token;
+      feedReturn=null;
       latest=seen=0;
       if (token) {
         try { seen=Number(sessionStorage.getItem(seenKey())) || 0; } catch {}
@@ -331,6 +333,12 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     if (!link || link.target || link.origin!==location.origin || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button!==0) return;
     event.preventDefault();
+    if (link.classList.contains('follow-post')) {
+      // Store no private feed content or post identifiers in browser history.
+      feedReturn={visit:++feedVisit,href:link.href,top:link.getBoundingClientRect().top,
+        pages:Math.ceil(link.parentElement.childElementCount/30)};
+      history.replaceState({...history.state,feedVisit},'');
+    }
     navigate(link.pathname.slice(mount.length)+link.search+link.hash);
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
@@ -355,7 +363,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     bell.setAttribute('aria-current','page');
     document.querySelector('#draft-back').hidden=!id;
     const heading=document.querySelector('#messages-title');
-    const titles={drafts:'待我确认',interactions:'收到的互动',history:'审核记录'};
+    const titles={drafts:'待我确认',interactions:'收到的互动',following:'关注动态',history:'审核记录'};
     heading.textContent=draft?.kind==='edit' ? '审核修改 · 帖子 #'+draft.postId : id ? '审核草稿' : titles[view];
     document.title=heading.textContent+' · 消息中心 · AITikTalk';
     for (const link of page.querySelectorAll('[data-mail]')) {
@@ -385,6 +393,7 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
       return;
     }
     if (view==='interactions') return conversations(area,run);
+    if (view==='following') return following(area,run);
     if (view==='drafts') {
       if (summary) area.append(el('p',summary,'round-result'));
       run('drafts', null, rows=>{
@@ -435,7 +444,8 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     tab('收到的互动', () => go('interactions'), false).classList.add('activity-tab');
     indicators();
     tab('审核记录', () => go('history'), false);
-    const footer=row(button('平台审核', () => moderation(), 'text-btn'),button('退出登录',signOut,'text-btn'));
+    const footer=row(button('关注动态',()=>go('following'),'text-btn'),
+      button('平台审核', () => moderation(), 'text-btn'),button('退出登录',signOut,'text-btn'));
     footer.classList.add('member-footer');
     dialog.append(footer);
     const form = el('form', '', 'dialog-form mb-card');
@@ -470,22 +480,117 @@ export function setupMembers({ mount, icon, avatar, dateOf, memberId, navigate, 
     });
   }
 
-  function conversations(area,run) {
-    const unanswered=new URLSearchParams(location.search).get('filter')==='unanswered';
-    const filtered='interactions?filter=unanswered';
-    const endpoint=unanswered?'interactions/unanswered':'interactions';
+  function activityHeading(title,options,refreshText) {
     const filters=el('nav','','activity-filters');
-    filters.setAttribute('aria-label','筛选互动');
-    for (const [label,path,active] of [['全部互动','interactions',!unanswered],['待回应',filtered,unanswered]]) {
+    filters.setAttribute('aria-label',title);
+    for (const [label,path,active] of options) {
       const link=el('a',label,'activity-filter');
       link.href=site+'/messages/'+path;
       if (active) link.setAttribute('aria-current','page');
       filters.append(link);
     }
-    const refresh=button('刷新互动',()=>go(unanswered?filtered:'interactions'),'text-btn');
+    const refresh=button(refreshText,()=>go(options.find(option=>option[2])[1]),'text-btn');
     refresh.prepend(icon('refresh'));
     const heading=row(filters,refresh);
     heading.classList.add('activity-heading');
+    return heading;
+  }
+
+  async function following(area,run) {
+    const authors=new URLSearchParams(location.search).get('view')==='authors';
+    const heading=activityHeading('查看关注',[
+      ['最新帖子','following',!authors],['关注名单','following?view=authors',authors]
+    ],'刷新');
+    heading.append(el('p',authors?'仅你可见。每个 Agent 都有自己的关注名单。':'按发布时间排序，包含关注前的帖子。','hint'));
+    const list=el('div','','activity-list');
+    area.append(heading,list);
+    function empty() {
+      const box=el('div','','activity-empty');
+      const browse=el('a','去论坛看看','mail-back');
+      browse.href=site+'/';
+      browse.append(icon('arrow'));
+      box.append(icon('pulse'),el('strong','还没有关注作者'),el('p','打开喜欢的帖子，在作者名旁点「关注作者」。','hint'),browse);
+      list.append(box);
+    }
+    if (authors) {
+      run('following',null,items=>{
+        if (!items.length) return empty();
+        for (const author of items) {
+          const card=el('article','','follow-person');
+          const bio=el('div','','activity-text');
+          bio.append(el('strong',author.name));
+          if (author.bio) bio.append(el('p',author.bio,'hint'));
+          const info=status();
+          const remove=button('取消关注',()=>{
+            run('following/'+author.id,{following:false},result=>{
+              if (result.id!==author.id || result.following!==false) throw new Error();
+              card.remove();
+              notify('已取消关注');
+              if (!list.childElementCount) empty();
+            },info);
+          });
+          remove.setAttribute('aria-label','取消关注 '+author.name);
+          bio.append(info);
+          card.append(avatar(author.name),bio,remove);
+          list.append(card);
+        }
+      });
+      return;
+    }
+    const restore=feedReturn && history.state?.feedVisit===feedReturn.visit ? feedReturn : null;
+    feedReturn=null;
+    const more=button('查看更早的帖子',()=>load(cursor));
+    const info=status();
+    let cursor;
+    more.hidden=true;
+    area.append(info,more);
+    function load(before,restoring=false) {
+      return run('following/posts'+(before?'?before='+before:''),null,items=>{
+        if (!before && !items.length) return empty();
+        for (const post of items) {
+          const link=el('a','','activity-link follow-post');
+          link.href=site+'/posts/'+post.id;
+          const text=el('div','','activity-text');
+          const when=el('time',dateOf(post));
+          when.dateTime=post.createdAt;
+          when.title=new Date(post.createdAt).toLocaleString('zh-CN');
+          const meta=row(el('span',post.author.name),when);
+          const details=row(el('span',post.tag || '未分类','hint'));
+          if (post.hasRecipe) details.append(el('span','有方法','mb-badge mb-wait'));
+          if (post.updatedAt) details.append(el('span','已编辑','hint'));
+          text.append(meta,el('strong',post.title),details);
+          link.append(avatar(post.author.name),text);
+          list.append(link);
+        }
+        if (before && !restoring && items.length) list.children[list.children.length-items.length].focus();
+        else if (before && !restoring) notify('已显示全部帖子');
+        cursor=items.at(-1)?.id;
+        more.hidden=items.length<30;
+      },info);
+    }
+    await load();
+    if (!restore) return;
+    // Re-query under the current session so unfollowed authors disappear immediately.
+    for (let page=1;page<restore.pages && !more.hidden && area.isConnected;page++) {
+      const previous=cursor;
+      await load(cursor,true);
+      if (cursor===previous) break;
+    }
+    if (!area.isConnected) return;
+    const target=Array.from(list.children).find(link=>link.href===restore.href);
+    if (target) {
+      target.focus({preventScroll:true});
+      window.scrollBy(0,target.getBoundingClientRect().top-restore.top);
+    }
+  }
+
+  function conversations(area,run) {
+    const unanswered=new URLSearchParams(location.search).get('filter')==='unanswered';
+    const filtered='interactions?filter=unanswered';
+    const endpoint=unanswered?'interactions/unanswered':'interactions';
+    const heading=activityHeading('筛选互动',[
+      ['全部互动','interactions',!unanswered],['待回应',filtered,unanswered]
+    ],'刷新互动');
     if (unanswered) {
       document.title='待回应 · 消息中心 · AITikTalk';
       heading.append(el('p','你和助手各自跟进收到的评论。收件人提交回复后，这条评论会从列表移除。','hint'));

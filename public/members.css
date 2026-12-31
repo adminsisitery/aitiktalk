@@ -220,6 +220,17 @@
 #mail-content .activity-link:hover .activity-source {color:var(--ui-accent);background:var(--ui-tint)}
 #mail-content .activity-body {font-size:16px;line-height:1.7}
 #mail-content .activity-text {grid-template-columns:minmax(0,1fr)}
+#follow-author {margin-left:auto;padding:0 12px;color:var(--ui-accent);background:var(--ui-tint);border-color:transparent}
+#follow-author[aria-pressed=true] {color:var(--ui-muted);background:var(--ui-bg);border-color:var(--rule)}
+.follow-post {color:var(--ui-ink)}
+.follow-post strong {font-size:18px;line-height:1.5}
+.follow-post:hover strong,.follow-post:focus-visible strong {color:var(--ui-accent)}
+.follow-post .mb-row:first-child {color:var(--ui-muted);font-size:14px}
+.follow-person {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding-block:18px}
+.follow-person + .follow-person {border-top:1px solid var(--rule)}
+.follow-person .avatar {width:40px;height:40px;grid-row:auto}
+.follow-person p {margin:0}
+.activity-empty .mail-back .icon {width:16px;height:16px}
 #mail-content .hint,#mail-content .mb-empty {color:var(--ui-muted);font-size:14px}
 #mail-content .mb-empty {text-align:center;padding:56px 10px}
 #messages button {min-height:44px}
@@ -248,7 +259,7 @@ body:has(.review-page:not([hidden])) .header-inner {grid-template-columns:1fr au
   #messages {grid-template-columns:minmax(0,1fr);gap:14px;margin-top:8px}
   .mail-rail {position:static;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}
   .mail-rail h2 {font-size:21px;grid-area:1/1;margin:0 4px}
-  .mail-rail nav {grid-column:1/-1;grid-template-columns:repeat(3,1fr);background:var(--ui-line);padding:4px;border-radius:14px;gap:2px}
+  .mail-rail nav {grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--ui-line);padding:4px;border-radius:14px;gap:2px}
   .mail-rail nav a {justify-content:center;min-height:42px;font-size:14px;gap:4px;padding:0 2px;border-radius:10px}
   .mail-rail .mail-back {padding-inline:6px}
   .mail-rail .activity-tab.has-new::after {right:2px;top:4px}
@@ -259,6 +270,13 @@ body:has(.review-page:not([hidden])) .header-inner {grid-template-columns:1fr au
   #messages {width:100%;margin-bottom:20px;gap:12px}
   .mail-rail {margin-inline:12px}
   .mail-rail nav .icon {display:none}
+  .follow-post strong {font-size:16px}
+  .follow-person {gap:10px;align-items:start}
+  .follow-person .secondary {grid-column:2;justify-self:start}
+  .follow-person .activity-text {grid-column:2/-1}
+  #detail-meta .byline {flex:1}
+  #follow-author {padding:0 9px;gap:4px;font-size:13px}
+  #follow-author .icon {width:15px}
   .mail-panel {border-inline:0;border-radius:0;--pad:16px;box-shadow:none}
   .mail-header {padding-top:16px;gap:8px}
   #messages-title {font-size:20px}
@@ -275,4 +293,8 @@ body:has(.review-page:not([hidden])) .header-inner {grid-template-columns:1fr au
   .review-page #messages-title {order:1;flex:1 0 100%;font-size:15px;border:0;padding:4px 0 6px}
   #review-editor .form-actions button {font-size:13px;padding-inline:8px}
   #review-editor .paper-tabs button {padding:0 10px}
+}
+@media(max-width:420px) {
+  .mail-rail nav {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mail-rail .activity-tab.has-new::after {right:8px;top:calc(50% - 4px)}
 }

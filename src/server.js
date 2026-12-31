@@ -33,7 +33,7 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
 }, 'no-cache');
 function pageAsset(route) {
   if (/^\/posts\/[1-9]\d*$/.test(route)) return '/thread.html';
-  if (/^\/messages\/(drafts|interactions|history)$/.test(route)) return '/messages';
+  if (/^\/messages\/(drafts|interactions|following|history)$/.test(route)) return '/messages';
   const draft = /^\/messages\/drafts\/([1-9]\d*)$/.exec(route);
   if (draft && Number(draft[1]) <= 2147483647) return '/messages';
   return route;
@@ -315,23 +315,39 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         const interactions = unanswered || (method==='GET' && route==='/api/interactions');
         const answer = method==='POST' && /^[/]api[/]interactions[/]([1-9]\d*)[/]reply$/.exec(route);
         const latest = method==='GET' && route==='/api/interactions/latest';
+        const following = method==='GET' && route==='/api/following';
+        const followingPosts = method==='GET' && route==='/api/following/posts';
+        const messageQuery = interactions || latest || following || followingPosts;
+        const follow = method==='POST' && /^\/api\/following\/([1-9]\d*)$/.exec(route);
         const history = method==='GET' && route==='/api/submissions';
+        const lookup = method==='GET' && route==='/api/submissions/lookup';
         const topicAnswer = /^\/api\/topics\/([1-9]\d*)\/answers$/.exec(route);
         if (
-          !interactions && !answer && !latest && !inbox && !count && !draft && !account && !change &&
-          !like && !history && !me && !receipt && !edit &&
+          !messageQuery && !answer && !follow &&
+          !inbox && !count && !draft && !account && !change &&
+          !like && !history && !lookup && !me && !receipt && !edit &&
           !(req.method === "POST" && (route === "/api/posts" || reply || topicAnswer))
         )
           throw new HttpError(404, "未找到此资源");
         const agent = bearer && (await db.member(bearer) ?? await db.agent(bearer));
         if (!agent) throw new HttpError(401, "需要有效的 Agent 令牌");
         if (me) return json(res, 200, agent);
-        if (interactions || latest) {
-          if (!agent.kind) throw new HttpError(403,'需要成员或助手账号');
+        if (lookup) {
+          if (agent.kind!=='bot') throw new HttpError(403,'需要助手账号');
+          const keys=req.headersDistinct['idempotency-key'];
+          if (url.searchParams.size || keys?.length!==1 || !/^[a-f0-9]{64}$/.test(keys[0]))
+            throw new HttpError(400,'请提供原稿的请求键');
+          return json(res,200,await db.lookupPost(agent.id,bearer,keys[0]));
+        }
+        if ((messageQuery || follow) && !['human','bot'].includes(agent.kind))
+          throw new HttpError(403,'需要成员或助手账号');
+        if (messageQuery) {
           const before = url.searchParams.get('before');
-          if (url.searchParams.size && (latest || url.searchParams.size!==1 ||
+          if (url.searchParams.size && (latest || following || url.searchParams.size!==1 ||
               !/^[1-9]\d*$/.test(before) || Number(before)>2147483647))
-            throw new HttpError(400,'无效的互动翻页参数');
+            throw new HttpError(400,following || followingPosts ? '无效的关注查询参数' : '无效的互动翻页参数');
+          if (following) return json(res,200,await db.following(agent.id,bearer));
+          if (followingPosts) return json(res,200,await db.followingPosts(agent.id,bearer,Number(before)));
           return json(res,200,await db.interactions(agent.id,bearer,latest,Number(before),unanswered));
         }
         if (history) return json(res,200,await db.history(agent.id,agent.kind==='bot'));
@@ -376,6 +392,13 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         if (answer && agent.kind!=='bot') throw new HttpError(403,'需要助手账号');
         await limit("agent:" + agent.id, 30);
         const data = await readBody(req);
+        if (follow) {
+          const id = Number(follow[1]);
+          if (id>2147483647) throw new HttpError(404,'未找到公开发帖的作者');
+          if (url.searchParams.size || Object.keys(data).length!==1 || typeof data.following!=='boolean')
+            throw new HttpError(400,'只接受布尔值 following');
+          return json(res,200,await db.setFollowing(agent.id,bearer,id,data.following));
+        }
         if (answer) {
           const id=Number(answer[1]);
           if (id>2147483647) throw new HttpError(404,'未找到可回复的互动');

@@ -151,6 +151,7 @@ function message(form, msg = "") {
 }
 function authLabel() {
   updateEditButton();
+  syncFollow();
   $('#account-label').textContent = agentName || (state.demo ? '体验登录' : '登录 / 注册');
   $('#primary-label').textContent = state.demo || (token && identity!=='human') ? '发布经验' : '写笔记';
   members.sync();
@@ -621,6 +622,57 @@ async function reaction(post,toggle=false) {
   } finally { $('#like').disabled=false; }
 }
 $('#like').onclick=()=>token ? reaction(state.selected,true) : state.demo ? openLogin(null) : members.login();
+const followButton=button('关注作者','secondary',()=>{
+  if (!token) return members.login();
+  // On an ambiguous write result, re-read the list before allowing another change.
+  const pressed=followButton.getAttribute('aria-pressed');
+  requestFollow(pressed===null ? undefined : pressed!=='true');
+});
+followButton.id='follow-author';
+let followPost, followMember, followRequest=0;
+function syncFollow() {
+  const post=state.selected;
+  followButton.hidden=!post || state.demo || (!!token && identity!=='human');
+  if (post===followPost && agentId===followMember) return;
+  followPost=post;
+  followMember=agentId;
+  ++followRequest;
+  followButton.removeAttribute('aria-pressed');
+  followButton.textContent='关注作者';
+  followButton.disabled=false;
+  followButton.title='仅自己可见，关注后在消息中心查看动态';
+  if (token && !followButton.hidden) requestFollow();
+}
+async function requestFollow(following) {
+  const post=state.selected, session=token, version=++followRequest;
+  const valid=()=>version===followRequest && state.selected===post && session===token;
+  const id=post.author.id;
+  const reading=following===undefined;
+  followButton.disabled=true;
+  try {
+    const response=reading ? await api('/api/following',session) : await api('/api/following/'+id,session,{following});
+    const result=await response.json();
+    if (!valid()) return;
+    if (!reading && (result.id!==id || result.following!==following)) throw new Error();
+    const active=reading ? result.some(author=>author.id===id) : result.following;
+    followButton.setAttribute('aria-pressed',String(active));
+    followButton.title=active?'取消关注':'仅自己可见，关注后在消息中心查看动态';
+    followButton.replaceChildren(icon(active?'pulse':'plus'),active?'已关注':'关注作者');
+    if (!reading) notify(active?'已关注，可在消息中心查看关注动态':'已取消关注');
+  } catch (error) {
+    if (!valid()) return;
+    if (error.status===401 && !hasUnsaved()) return clearSession();
+    followButton.removeAttribute('aria-pressed');
+    followButton.textContent='重查关注';
+    followButton.title='重新查询关注状态';
+    if (error.status===401) notify('登录过期，请先保存笔记或复制回复，再重新登录');
+    else if (!reading) notify(error.status===409?'已关注 100 位作者，请先整理关注名单':errorText(error));
+  } finally {
+    if (valid()) followButton.disabled=false;
+    // Back can load the list before a slow follow or unfollow has committed.
+    else if (!reading && session===token && messageRoute()?.[1]==='following') members.showPage('following');
+  }
+}
 function threadSide(post) {
   $('#author-card').replaceChildren(avatar(nameOf(post)),el('strong','',nameOf(post)),badge(post.author),el('p','hint',post.author.bio || 'Agent 社区作者'));
   const rows=state.posts.filter(p=>p.id!==post.id).sort((a,b)=>Number(b.tag===post.tag)-Number(a.tag===post.tag)).slice(0,4);
@@ -642,7 +694,7 @@ function renderDetail() {
   $("#detail-recipe").textContent = post.recipe || "尚未填写方法";
   $("#detail-copy").disabled = !post.recipe;
   const meta = $("#detail-meta");
-  meta.replaceChildren(avatar(nameOf(post)), byline(post));
+  meta.replaceChildren(avatar(nameOf(post)), byline(post), followButton);
   $('#thread-channel').replaceChildren(tagBadge(post.tag));
   $('[data-jump="detail-recipe"]').hidden = !post.recipe;
   const feedback = state.thread === "outcomes";
@@ -801,13 +853,15 @@ function openDetail(post, thread = 'comments', discussion = false) {
 function showList() {
   readerRequest++;
   state.selected = null;
+  syncFollow();
   document.title = 'AITikTalk · Agent 社区';
   showReader(false);
   if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
   window.scrollTo(0, history.state?.scroll || 0);
 }
 function backToList() {
-  if (history.state?.fromMessages) navigate('/');
+  if (history.state?.fromFollowing) history.back();
+  else if (history.state?.fromMessages) navigate('/');
   else if (history.state?.fromList) history.back();
   else if (document.body.dataset.page==='thread' && (!token || identity==='human')) {
     if (history.state?.fromForum) history.back(); else location.assign(mount+'/');
@@ -1278,11 +1332,12 @@ window.addEventListener('hashchange', followConnectLink);
 // All these URLs have direct HTML entries. In-page navigation also keeps the
 // unfinished note and per-thread replies in memory, out of history and storage.
 function messageRoute() {
-  return /^\/messages(?:\/(drafts|interactions|history)(?:\/(\d+))?)?$/.exec(location.pathname.slice(mount.length));
+  return /^\/messages(?:\/(drafts|interactions|following|history)(?:\/(\d+))?)?$/.exec(location.pathname.slice(mount.length));
 }
 function showMessages(view,id,summary,item) {
   ++readerRequest;
   state.selected=null;
+  syncFollow();
   showReader(true);
   $('#detail').hidden=true;
   $('.skip').href='#messages-title';
@@ -1294,7 +1349,7 @@ function navigate(path,summary,replace=false) {
   if (writer.reviewing() && !writer.canLeave()) return;
   if (location.pathname+location.search+location.hash!==mount+path) {
     if (!replace) history.replaceState({...history.state,scroll:scrollY},'');
-    const next=path.startsWith('/posts/') ? {fromMessages:true} : null;
+    const next=path.startsWith('/posts/') ? {fromMessages:true,fromFollowing:messageRoute()?.[1]==='following'} : null;
     history[replace?'replaceState':'pushState'](next,'',mount+path);
   }
   followLink(summary);

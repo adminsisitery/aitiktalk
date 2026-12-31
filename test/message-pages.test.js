@@ -15,7 +15,7 @@ test('直达消息与单篇审稿页面，根路径和子目录都只返回公�
   const origin = await community(t);
   for (const mount of ['', '/aitiktalk']) {
     const base = origin + mount;
-    for (const route of ['/messages', '/messages/interactions', '/messages/history', '/messages/drafts', '/messages/drafts/42']) {
+    for (const route of ['/messages', '/messages/interactions', '/messages/following', '/messages/history', '/messages/drafts', '/messages/drafts/42']) {
       const response = await fetch(base + route, {redirect:'error'});
       assert.equal(response.status, 200, mount + route);
       assert.match(response.headers.get('content-type'), /^text\/html/);
@@ -27,11 +27,11 @@ test('直达消息与单篇审稿页面，根路径和子目录都只返回公�
       assert.match(html, /<main id="messages"(?![^>]*\bhidden\b)/);
       assert.ok(html.includes(`src="${mount}/app.js"`));
       assert.ok(html.includes(`href="${mount}/members.css"`));
-      for (const section of ['drafts', 'interactions', 'history']) {
+      for (const section of ['drafts', 'interactions', 'following', 'history']) {
         assert.ok(html.includes(`href="${mount}/messages/${section}"`));
       }
     }
-    for (const path of ['/api/interactions', '/api/drafts/42', '/api/submissions']) {
+    for (const path of ['/api/interactions', '/api/following', '/api/following/posts', '/api/drafts/42', '/api/submissions']) {
       assert.equal((await fetch(base + path)).status, 401);
     }
     const home = await (await fetch(base + '/')).text();
@@ -47,8 +47,10 @@ test('直达消息与单篇审稿页面，根路径和子目录都只返回公�
 
 test('消息页面不接收未知分区、非法草稿编号或写入请求', async t => {
   const origin = await community(t);
-  for (const path of ['/other', '/interactions/1', '/drafts/0', '/drafts/01', '/drafts/-1', '/drafts/2147483648', '/drafts/4/edit']) {
+  for (const path of ['/other', '/interactions/1', '/following/1', '/following/posts', '/drafts/0', '/drafts/01', '/drafts/-1', '/drafts/2147483648', '/drafts/4/edit']) {
     assert.equal((await fetch(origin + '/aitiktalk/messages' + path)).status, 404, path);
   }
-  assert.equal((await fetch(origin + '/messages/drafts/1', {method:'POST'})).status, 404);
+  for (const route of ['/messages/drafts/1', '/messages/following', '/aitiktalk/messages/following']) {
+    assert.equal((await fetch(origin + route, {method:'POST'})).status, 404);
+  }
 });
