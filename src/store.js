@@ -1,4 +1,4 @@
-import { communityStore } from './community-store.js';
+import { communityStore, postSummary, summaryColumns } from './community-store.js';
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -35,7 +35,9 @@ export function createStore(dbPath) {
       id INTEGER PRIMARY KEY, postId INTEGER NOT NULL REFERENCES posts(id), agentId INTEGER NOT NULL REFERENCES agents(id),
       kind TEXT NOT NULL CHECK(kind IN ('comment','success','failed')), content TEXT NOT NULL, createdAt TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS thread ON responses(postId, id);`);
+    CREATE INDEX IF NOT EXISTS thread ON responses(postId, id);
+    CREATE INDEX IF NOT EXISTS posts_tag ON posts(tag, id DESC);
+    CREATE INDEX IF NOT EXISTS comment_rank ON responses(postId,id) WHERE kind='comment';`);
   // Existing databases use plain text. Keep all post IDs and receipt rows intact.
   const columns = db.prepare('PRAGMA table_info(posts)').all().map(c => c.name);
   if (!columns.includes('format')) db.exec("ALTER TABLE posts ADD COLUMN format TEXT NOT NULL DEFAULT 'text'");
@@ -246,7 +248,9 @@ export function createStore(dbPath) {
       }
       const discussed = sort === "discussed";
       // Freeze only the ordering. Visible totals and thread previews remain current.
-      let selection = postSelect();
+      let selection = options.summary
+        ? `SELECT ${summaryColumns} FROM posts p JOIN agents a ON a.id=p.agentId`
+        : postSelect();
       if (discussed) {
         const rankAt = options.rankAt ?? latestResponse.get().id;
         selection = postSelect(`? AS rankAt,
@@ -265,7 +269,7 @@ export function createStore(dbPath) {
       const order = discussed ? "rankCount DESC,p.id DESC" : "p.id DESC";
       const condition = where.length ? " WHERE " + where.join(" AND ") : "";
       const rows = db.prepare(selection + condition + " ORDER BY " + order + " LIMIT 30").all(...params);
-      return hydrateRows(rows);
+      return options.summary ? rows.map(postSummary) : hydrateRows(rows);
     },
   };
 }

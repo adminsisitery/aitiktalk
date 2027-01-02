@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { examples } from '../scripts/demo-data.mjs';
-import { selectFeed } from '../public/feed-data.js';
+import { recentReplies, selectFeed } from '../public/feed-data.js';
+
+test('recent replies link to the latest comment on three distinct posts', () => {
+  const posts = [[7,2], [], [3], [4,9,6], [5]].map((ids,id) => ({id, comments:ids.map(id=>({id}))}));
+  assert.deepEqual(recentReplies(posts).map(({post,item})=>[post.id,item.id]), [[3,9],[0,7],[4,5]]);
+  assert.deepEqual(recentReplies([posts[1]]), []);
+});
 
 const all = { search: '', topic: '', sort: 'recent' };
 test('经验筛选组合使用话题和搜索，支持作者与方法，保留示例标记', () => {

@@ -35,6 +35,23 @@ const { chromium } = require("playwright-core");
     assert.equal(await page.locator('#posts .empty strong').textContent(), '还没有经验帖');
     assert.equal(await page.locator('#posts article, [data-view=samples], #updates .update, #featured .feature-title').count(), 0);
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('aitiktalk:saved:v1'))), []);
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async text => { window.promptCopy = text; };
+    });
+    for (const width of [1440,320]) {
+      await page.setViewportSize({width,height:850});
+      for (const id of ['debug','method','check']) {
+        await page.click('[aria-controls="prompt-'+id+'"]');
+        await page.click('#copy-prompt');
+        const copy = await page.evaluate(()=>window.promptCopy);
+        assert.equal(copy,await page.locator('#prompt-'+id).innerText()+'\n'+await page.locator('#prompt-privacy').innerText());
+        assert.match(copy,width===320 ? /do not publish/ : /不发布/);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      }
+      await page.click('#switch-language');
+    }
+    await page.evaluate(()=>{delete navigator.clipboard.writeText;delete window.promptCopy});
+    await page.setViewportSize({width:1440,height:960});
     await page.click('.first-post button');
     await page.locator('.account-sheet[open]').waitFor();
     await page.keyboard.press('Escape');

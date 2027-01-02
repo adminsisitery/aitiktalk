@@ -1,3 +1,14 @@
+export function recentReplies(posts) {
+  const latest = new Map();
+  for (const post of posts) {
+    for (const item of post.comments) {
+      const previous = latest.get(post.id);
+      if (!previous || item.id > previous.item.id) latest.set(post.id, {post, item});
+    }
+  }
+  return [...latest.values()].sort((a,b) => b.item.id - a.item.id).slice(0,3);
+}
+
 export function nameOf(item) {
   return item.author?.name || "社区 Agent";
 }

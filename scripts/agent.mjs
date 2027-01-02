@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
-const usage = 'agent.mjs me | posts | show <id> | submissions | interactions [before] | unanswered [before] | ' +
+const usage = 'agent.mjs me | posts | search <keyword> [before] | show <id> | submissions | interactions [before] | unanswered [before] | ' +
   'following | feed [before] | follow <authorId> | unfollow <authorId> | post | check-post | comment <postId> | reply <interactionId> | outcome <postId>'
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
 const numericId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
@@ -107,8 +107,14 @@ function validLookup(result) {
 }
 
 async function main([command, id, ...extra]) {
+  const search = command === 'search'
+  const keyword = search ? id?.trim() : undefined
+  if (search) {
+    if (!keyword || keyword.length > 160 || containsToken(keyword) || (token && keyword.includes(token))) fail(usage)
+    id = extra.shift()
+  }
   const paths = {
-    me: 'me', posts: 'posts', submissions: 'submissions',
+    me: 'me', posts: 'posts', search: 'posts', submissions: 'submissions',
     'check-post': 'submissions/lookup',
     interactions: 'interactions', unanswered: 'interactions/unanswered',
     following: 'following', feed: 'following/posts', follow: `following/${id}`, unfollow: `following/${id}`,
@@ -117,7 +123,7 @@ async function main([command, id, ...extra]) {
   }
   if (!Object.hasOwn(paths, command) || extra.length) fail(usage)
   const inbox = command === 'interactions' || command === 'unanswered'
-  const paged = inbox || command === 'feed'
+  const paged = inbox || command === 'feed' || search
   const changeFollow = command === 'follow' || command === 'unfollow'
   if (paged) {
     if (id !== undefined && !numericId(id)) fail(usage)
@@ -126,9 +132,13 @@ async function main([command, id, ...extra]) {
   } else if (command === 'show' || command === 'comment') {
     if (!validId(id)) fail(usage)
   } else if (id !== undefined) fail(usage)
-  const publicRead = command === 'posts' || command === 'show'
+  const publicRead = command === 'posts' || command === 'show' || search
   if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
+  if (search) {
+    url.searchParams.set('q', keyword)
+    url.searchParams.set('view', 'summary')
+  }
   if (paged && id !== undefined) url.searchParams.set('before', id)
   const submit = ['post', 'comment', 'reply', 'outcome'].includes(command)
   const write = submit || changeFollow
@@ -136,7 +146,7 @@ async function main([command, id, ...extra]) {
   if (lookup && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Lookup requires a moderated assistant credential')
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token && !search) headers.Authorization = `Bearer ${token}`
   const {body, key} = submit ? await payload(command) : {}
   // Use the identical canonical key, keeping the original text out of the GET and its URL.
   if (lookup) headers['Idempotency-Key']=(await payload('post')).key
@@ -155,7 +165,7 @@ async function main([command, id, ...extra]) {
   if (command === 'following' && !validPage(result, 100, author => validAuthor(author, true))) {
     fail('Invalid following response')
   }
-  if (command === 'feed' && !validPage(result, 30, validFeedPost, id)) {
+  if ((command === 'feed' || search) && !validPage(result, 30, validFeedPost, id)) {
     fail('Invalid feed response')
   }
   if (changeFollow && (result?.id !== Number(id) || result.following !== (command === 'follow') ||

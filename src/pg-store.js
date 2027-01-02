@@ -1,4 +1,4 @@
-import { communityStore } from './community-store.js';
+import { communityStore, postSummary, summaryColumns } from './community-store.js';
 import { randomBytes } from "node:crypto";
 import { digest } from "./store.js";
 
@@ -254,7 +254,7 @@ export function createPgStore(pool) {
 
       let columns = postColumns;
       let from = "posts p";
-      if (q) from += " JOIN agents a ON a.id = p.agentid";
+      if (q || options.summary) from += " JOIN agents a ON a.id = p.agentid";
       let order = "p.id DESC";
       if (sort === "discussed") {
         // Only the sort key is frozen. readPosts still sees all interactions.
@@ -274,6 +274,11 @@ export function createPgStore(pool) {
         where.push(`p.id < ${bind(before)}::bigint`);
       }
       const condition = where.length ? " WHERE " + where.join(" AND ") : "";
+      if (options.summary) {
+        const {rows} = await pool.query(
+          `SELECT ${summaryColumns} FROM ${from}${condition} ORDER BY p.id DESC LIMIT 30`, params);
+        return rows.map(postSummary);
+      }
       return readPosts(
         `SELECT ${columns} FROM ${from}${condition} ORDER BY ${order} LIMIT 30`,
         params,

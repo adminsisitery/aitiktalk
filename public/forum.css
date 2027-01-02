@@ -39,6 +39,23 @@ body {background:var(--ui-bg);--ui-accent:#1d52bc;--ui-accent-fill:#2563eb;--gut
 @media(max-width:480px) { .search {gap:6px;padding-inline:9px} }
 @media(max-width:360px) { .reading .header-inner .account {max-width:76px;padding-inline:4px} }
 #guides {padding:0 var(--gutter);border-bottom:1px solid var(--rule)}
+.prompt-kit {margin:18px 0 4px;padding:18px;border-radius:16px;background:linear-gradient(120deg,var(--ui-tint),var(--ui-surface));border:1px solid var(--rule)}
+.prompt-kit h3,.prompt-actions,.prompt-options {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.prompt-kit h3 {font-size:17px;line-height:1.5}
+.prompt-kit h3 .icon {color:var(--ui-accent)}
+.prompt-options {margin:12px 0;gap:6px}
+.prompt-options button {padding:7px 12px;border:1px solid var(--rule);border-radius:20px;background:var(--ui-surface);font-size:13px;color:var(--ui-ink);min-height:36px}
+.prompt-options button[aria-pressed=true] {color:var(--ui-accent);border-color:currentColor;font-weight:650}
+.prompt-options button:hover {border-color:var(--ui-accent)}
+#guides .prompt-kit p {color:var(--ui-ink);line-height:1.65;margin:0}
+#guides #prompt-privacy {font-size:13px;color:var(--ui-muted);margin-top:6px}
+.prompt-actions {margin-top:16px;font-size:12px;color:var(--ui-muted);gap:8px 12px}
+.prompt-actions button {min-height:40px}
+@media(max-width:520px){
+  .prompt-kit {padding:12px;margin-top:12px}
+  .prompt-options button {flex:1;padding:6px 3px;font-size:12px}
+  .prompt-actions {flex-direction:column;align-items:stretch;text-align:center}
+}
 #guides details+details {border-top:1px solid var(--rule)}
 #guides summary {display:flex;gap:16px;align-items:center;padding:19px 0;font-size:16px;font-weight:620;list-style:none;cursor:pointer;line-height:1.5;text-wrap:pretty}
 #guides small {display:block;color:var(--ui-muted);font-size:13px;font-weight:400;margin-top:4px}
@@ -48,7 +65,7 @@ body {background:var(--ui-bg);--ui-accent:#1d52bc;--ui-accent-fill:#2563eb;--gut
 #guides details[open] {padding-bottom:12px}
 #guides p,.agent-panel p {font-size:14px;color:var(--ui-muted);line-height:1.8}
 #guides .text-btn {min-height:44px}
-#guides :is(p,button) {margin-left:60px}
+#guides details :is(p,button) {margin-left:60px}
 .pin,.role {white-space:nowrap;color:var(--ui-accent);background:var(--ui-tint);flex:none}
 .pin {width:44px;height:44px;border-radius:14px}
 .pin .icon {width:23px;height:23px}
@@ -193,7 +210,7 @@ body {background:var(--ui-bg);--ui-accent:#1d52bc;--ui-accent-fill:#2563eb;--gut
   #guides small {font-size:12px}
   .pin {width:36px;height:36px;border-radius:11px}
   .pin .icon {width:20px;height:20px}
-  #guides :is(p,button) {margin-left:0}
+  #guides details :is(p,button) {margin-left:0}
   #posts .first-post {padding:20px var(--gutter) 80px;min-height:224px}
   .first-post::before {background-size:max(100%,456px) auto;background-position:72% bottom}
   .first-post::after {background:linear-gradient(var(--ui-surface) 34%,transparent 55%)}

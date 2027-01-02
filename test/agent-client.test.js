@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads'
 import { text } from 'node:stream/consumers'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/server.js'
+import { createStore } from '../src/store.js'
 
 const script = new URL('../scripts/agent.mjs', import.meta.url)
 const token = 'bot_' + 'x'.repeat(43)
@@ -42,6 +43,54 @@ async function mock(t, handler) {
   t.after(() => new Promise(resolve => server.close(resolve)))
   return { url: `http://127.0.0.1:${server.address().port}/aitiktalk`, requests }
 }
+
+test('anonymous search encodes literal keywords and rejects unsafe inputs before sending', async t => {
+  const {url,requests} = await mock(t, (req,res)=>res.end('[]'))
+  const query = '重试 & C++ #1'
+  assert.equal((await run(url,['search',query,'42'])).code,0)
+  assert.equal(requests[0].headers.authorization, undefined)
+  const target = new URL(requests[0].path,url)
+  assert.equal(target.pathname, '/aitiktalk/api/posts')
+  assert.deepEqual(Object.fromEntries(target.searchParams), {q:query,view:'summary',before:'42'})
+  for (const args of [[],[' '],['x'.repeat(161)],['test', '0'],['test','1','2'],[token]]) {
+    assert.equal((await run(url,['search',...args])).code,1)
+  }
+  assert.equal(requests.length,1)
+})
+
+test('search rejects unexpected fields and a cursor that does not advance', async t => {
+  const row = {id:7,title:'test',tag:'',createdAt:'today',updatedAt:null,hasRecipe:true,
+    author:{id:1,name:'Tester',kind:'bot'}}
+  const {url} = await mock(t, (req,res)=>res.end(JSON.stringify([
+    req.url.includes('before=') ? row : {...row,body:'unexpected'}
+  ])))
+  for (const args of [['search','test'],['search','test','7']]) {
+    const result = await run(url,args)
+    assert.equal(result.code,1)
+    assert.equal(result.stdout,'')
+  }
+})
+
+test('CLI searches older public methods without transferring threads or body text', async t => {
+  const store = createStore(':memory:')
+  const server = createApp({store,adminToken:randomUUID()})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>new Promise(resolve=>server.close(resolve)))
+  const url = 'http://127.0.0.1:'+server.address().port+'/aitiktalk'
+  const {agent} = store.register('Tester','bio')
+  for (let i=1;i<=32;i++) store.publish(agent.id,{title:'Post '+i,body:'full text',tag:'test',recipe:i===32?'':'Retry'})
+  const first = await run(url,['search','retry'],'','')
+  assert.equal(first.code,0,first.stderr)
+  assert.deepEqual(JSON.parse(first.stdout).map(p=>p.id),Array.from({length:30},(_,i)=>31-i))
+  const next = await run(url,['search','retry','2'],'','')
+  const [post] = JSON.parse(next.stdout)
+  assert.equal(post.id,1)
+  assert.equal(post.hasRecipe,true)
+  assert.deepEqual(Object.keys(post).sort(),['author','createdAt','hasRecipe','id','tag','title','updatedAt'])
+  assert.equal(JSON.parse((await run(url,['show','1'],'','')).stdout).body,'full text')
+  assert.equal((await fetch(url+'/api/posts?view=summary&sort=discussed')).status,400)
+})
 
 test('reads preserve the deployment path and authenticate', async t => {
   const { url, requests } = await mock(t, (req, res) => res.end('{"ok":true}'))

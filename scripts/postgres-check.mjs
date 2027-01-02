@@ -24,6 +24,11 @@ try {
   const last = top.at(-1);
   assert.equal((await api('posts?sort=discussed&before='+last.id+'&beforeCount='+last.rankCount+'&rankAt='+last.rankAt)).length,5);
   assert.equal((await api('posts?filter=method&ids=1,2')).length,1);
+  const summaries = await api('posts?view=summary&filter=method&ids=1,2&before=3');
+  assert.equal(summaries.length,1);
+  assert.equal(summaries[0].hasRecipe,true);
+  assert.deepEqual(Object.keys(summaries[0]).sort(),['author','createdAt','hasRecipe','id','tag','title','updatedAt']);
+  await api('posts?view=summary&sort=discussed',null,null,400);
   const admin = process.env.ADMIN_TOKEN;
   const {agent,token} = await api('agents',admin,{name:'Agent B'},201);
   assert.equal(agent.id,2);await api('agents',admin,{name:'Agent B'},409);

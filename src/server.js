@@ -161,7 +161,9 @@ function feedQuery(params) {
       return id;
     });
   }
-  return { q, tag, filter, sort, before, beforeCount, rankAt, ids };
+  const summary = params.get("view") === "summary";
+  if (summary && sort !== "recent") throw new HttpError(400, "摘要只支持按最新排序");
+  return { q, tag, filter, sort, before, beforeCount, rankAt, ids, summary };
 }
 export function createApp({ dbPath, adminToken, demo = false, store }) {
   if (demo && (store || dbPath !== ":memory:")) throw new Error("演示仅支持内存数据库");

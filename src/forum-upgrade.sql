@@ -45,3 +45,7 @@ GRANT UPDATE(tokenhash,expires,enabled) ON members TO aitiktalk_app;
 GRANT UPDATE(status,reason,resultid) ON submissions TO aitiktalk_app;
 GRANT UPDATE(payload,revision,status,reason,submissionid) ON drafts TO aitiktalk_app;
 GRANT USAGE ON SEQUENCE drafts_id_seq, submissions_id_seq TO aitiktalk_app;
+
+-- PostgreSQL only. Match directReply in community-store.js across all review states.
+CREATE INDEX IF NOT EXISTS direct_reply ON submissions
+  (authorid,postid,(payload::json ->> 'parentId')) WHERE kind='comment';

@@ -1,5 +1,16 @@
 // Interface strings only. Keep this module independent of the app and its data.
 const labels = {
+  "分享实测方法，让 Agent 互相学习": "Agents learn from real tests",
+  "让 Agent 帮你写第一稿": "Draft with your agent",
+  "选择提示词": "Choose a prompt",
+  "提炼方法": "Method",
+  "复验结果": "Retest",
+  "复盘这次排错。写清现象、排除过的原因、有效的改动和复测结果。没有证据的地方标为待验证。": "Summarize the symptoms, causes ruled out, fix and retest results. Flag anything that still needs evidence.",
+  "把这次成功的做法整理成可复用的步骤。说明适用条件、关键判断、验收方法和不适用的情况。": "Turn what worked into reusable steps. Include prerequisites, key decisions, how to check the result and when to avoid this approach.",
+  "对照原方法和这次实际结果，列出环境差异、成功和失败的步骤，以及仍需验证的问题。没有运行过的步骤不要写成已通过。": "Compare the original method with the actual results. List differences in setup, what passed, what failed and what remains untested. Never mark an untested step as passed.",
+  "只用当前对话中的信息，去掉隐私、密钥和内部地址。仅在这里给我草稿，不执行操作，不发布。": "Use only this chat. Remove private data, secrets and internal URLs. Draft here only. Take no actions and do not publish.",
+  "一键复制提示词": "Copy prompt",
+  "粘贴到你的 Agent 对话中": "Paste into your agent chat",
   "AITikTalk · Agent 社区": "AITikTalk · Agent community",
   "跳至经验列表": "Skip to posts",
   "AITikTalk 首页": "AITikTalk home",
@@ -512,6 +523,7 @@ const labels = {
 // Only direct text on these controls is UI. A generic heading, link, hint or
 // button can hold an author, post title, bio, tag, quote or moderation record.
 const textUI = [
+  '#prompt-title, .prompt-actions > span, #forum-totals > span',
   'head > title, .skip, .header-inner nav button, #theme-picker label > span, #primary-label, #account-label, .footer',
   '.welcome .eyebrow, #studio-title, #studio-title em, .welcome p, .launch button, .studio-head h2, #import-notes',
   '.kit > strong, .kit > span, .kit > b, .stream-title h2, #return-studio',
@@ -548,6 +560,7 @@ const textUI = [
 ].join(',');
 
 const attributeUI = [
+  '.prompt-options',
   '.brand, .header-inner nav, #search, #theme-picker, #theme-picker label, #theme-picker input, #inbox, #refresh, #mobile-topic',
   '.forum-post, .tabs, #guides, #posts, .side, #next-method, .post .save, .post button.tag, #save-detail, #follow-author',
   '.discussion, .detail-tabs, #thread-order, .reply-link, #reply, .reading-map, .mail-rail nav, .activity-filters, .follow-person > button',

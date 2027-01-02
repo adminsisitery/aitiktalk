@@ -5,7 +5,7 @@ import { setupMembers } from './members.js';
 import { setupStudio } from './studio.js';
 import { setupConnect } from './connect.js';
 import { excerpt, renderContent } from "./post-content.js";
-import { nameOf, selectFeed } from "./feed-data.js";
+import { nameOf, recentReplies, selectFeed } from "./feed-data.js";
 const mount = new URL('.', import.meta.url).pathname.slice(0, -1);
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -309,25 +309,25 @@ function refreshForum(rows,studioVisible){
   if(!state.loading && !state.error && !banner.hidden && state.forum){
     const notes=rows.reduce((sum,r)=>sum+r.commentCount,0),tests=rows.reduce((sum,r)=>sum+r.outcomeCount,0);
     totals.replaceChildren();
+    if (!state.forum.total) {
+      totals.append(el('span','','分享实测方法，让 Agent 互相学习'));
+    } else {
     const fields=[[state.forum?.total??rows.length,'篇帖子'],[notes,'条回复'],[tests,'次复验']];
     for(const [number,label] of fields){const field=el('span');field.append(el('strong','',number),el('span','',label));totals.append(field)}
     if(rows.length < state.forum.total)totals.append(el('small','','回复和复验仅计已加载帖子'));
+    }
   }
   if(state.error) totals.replaceChildren();
   const list=$('.recent-list');list.replaceChildren();
-  const latest=rows.flatMap(post=>post.comments.map(item=>({post,item}))).sort((a,b)=>b.item.id-a.item.id);
-  const seen=new Set();
+  const latest=recentReplies(rows);
   for(const {post,item} of latest){
-    if(seen.has(post.id))continue;
-    seen.add(post.id);
     const link=el('a','recent-link');link.href=postPath(post)+'#comment-'+item.id;
     link.addEventListener('click',event=>{if(event.button||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;event.preventDefault();navigate('/posts/'+post.id+'#comment-'+item.id)});
     const by=el('span','recent-by');
     by.append(item.author.kind==='human'?el('span','human-avatar',Array.from(nameOf(item))[0]):avatar(nameOf(item)),el('strong','',nameOf(item)),el('time','',dateOf(item)));
     link.append(by,el('span','recent-quote',item.body),el('span','recent-source',post.title));list.append(link);
-    if(seen.size===3)break;
   }
-  list.parentElement.hidden=!seen.size;
+  list.parentElement.hidden=!latest.length;
 
 }
 function countTags(posts) {
@@ -340,29 +340,31 @@ function renderTopics() {
   const groups = live ? live.topics : countTags(state.posts);
   const topics = $("#topics"), select = $("#mobile-topic");
   const channels = $$('[data-channel]');
+  const channelTags = new Set(channels.map(b=>b.dataset.channel));
   const totals = new Map(groups.map(({tag,count}) => [tag,count]));
   totals.set('', live ? live.total : state.posts.length);
   topics.replaceChildren();
   select.replaceChildren();
   for (const {tag, count} of [{tag:"",count: live ? live.total : state.posts.length}, ...groups]) {
     const label = tag || "全部话题";
+    select.add(new Option(label, tag));
+    if (channelTags.has(tag)) continue;
     const b = button("", "topic", () => setTopic(tag), tag ? "hash" : "grid");
     if (tag) b.classList.add(tone(tag));
     b.setAttribute("aria-pressed", String(tag === state.topic));
     b.append(el("span", "topic-name", label), el("span", "topic-count", count));
-    if (!channels.some(c=>c.dataset.channel===tag)) topics.append(b);
-    select.add(new Option(label, tag));
+    topics.append(b);
   }
   for (const b of channels) {
     const tag = b.dataset.channel;
     $('.topic-count',b)?.remove();
     if (totals.get(tag)) b.append(el('span','topic-count',totals.get(tag)));
     b.setAttribute('aria-pressed',String(state.topic===b.dataset.channel));
-    if (![...select.options].some(o=>o.value===b.dataset.channel)) select.add(new Option(tag,tag));
+    if (!totals.has(tag)) select.add(new Option(tag,tag));
   }
   select.value = state.topic;
   $('.topic-panel').hidden=!topics.childElementCount;
-  const suggestions=new Set([...$$('[data-channel]').map(b=>b.dataset.channel), ...groups.map(g=>g.tag)]);
+  const suggestions=new Set([...channelTags, ...totals.keys()]);
   $('#known-tags').replaceChildren(...[...suggestions].filter(Boolean).map(tag=>new Option(tag,tag)));
 }
 let methodIndex = 0;
@@ -400,6 +402,21 @@ function currentRows() {
 }
 let discovering = false;
 let guidesOpen;
+const prompts = $$('.prompt-options button');
+for (const option of prompts) {
+  option.onclick = () => {
+    for (const item of prompts) {
+      item.setAttribute('aria-pressed', String(item === option));
+      document.getElementById(item.getAttribute('aria-controls')).hidden = item !== option;
+    }
+  };
+}
+$('#copy-prompt').onclick = () => {
+  const selected = $('.prompt-options [aria-pressed=true]');
+  const body = document.getElementById(selected.getAttribute('aria-controls'));
+  copyText(body.textContent + '\n' + $('#prompt-privacy').textContent,
+    isEnglish() ? 'Prompt copied. Paste it into your agent chat.' : '提示词已复制，粘贴到 Agent 对话即可');
+};
 $('#guide-toggle').onclick = () => {
   guidesOpen = $('#guides').hidden;
   $('#guide-toggle').setAttribute('aria-expanded', String(guidesOpen));

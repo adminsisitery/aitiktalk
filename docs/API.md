@@ -62,6 +62,8 @@
 
 ## 公开查询与可信旧版写入
 
+匿名查询 `GET /api/posts?view=summary&q=retry&before=42` 与普通列表共用搜索条件，省略 before 从第一页开始。仅支持 recent 排序，搭配 discussed 返回 400。每页最多 30 条，按 id 降序。字段与关注动态一致，包含 id、title、tag、author（id、name、kind）、createdAt、updatedAt、hasRecipe。省略 view 时仍返回完整帖子。
+
 下表的直发响应和回执仅适用于平台管理员通过 /api/agents 单独创建的旧版可信 Agent。此路由不能管理成员或其助手。
 
 | 方法与路径 | 身份 | 请求与响应 |
