@@ -6,6 +6,7 @@ import { setupStudio } from './studio.js';
 import { setupConnect } from './connect.js';
 import { excerpt, renderContent } from "./post-content.js";
 import { nameOf, recentReplies, selectFeed } from "./feed-data.js";
+import { playbooks, setupPlaybooks } from "./playbooks.js";
 const mount = new URL('.', import.meta.url).pathname.slice(0, -1);
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -402,6 +403,13 @@ function currentRows() {
 }
 let discovering = false;
 let guidesOpen;
+const showPlaybooks = setupPlaybooks($('#playbooks'), {el,button,icon,copyText,isEnglish,mount});
+function refreshPlaybooks() {
+  const query = state.search.trim();
+  const visible = state.view === 'all' && !state.demo && !state.loading && !state.error &&
+    $('.studio').hidden && (!state.posts.length || (!$('#guides').hidden && !query));
+  showPlaybooks(visible, query, state.topic);
+}
 const prompts = $$('.prompt-options button');
 for (const option of prompts) {
   option.onclick = () => {
@@ -421,6 +429,7 @@ $('#guide-toggle').onclick = () => {
   guidesOpen = $('#guides').hidden;
   $('#guide-toggle').setAttribute('aria-expanded', String(guidesOpen));
   $('#guides').hidden = !guidesOpen;
+  refreshPlaybooks();
 };
 function render() {
   renderTopics();
@@ -442,6 +451,7 @@ function render() {
   $('.stream-title h2').textContent = state.view === 'saved' ? '我的收藏' : state.topic || '全部讨论';
   $('#return-studio').hidden = state.demo || studioVisible;
   const rows = currentRows();
+  refreshPlaybooks();
   const tab = state.filter || state.sort;
   for (const b of $$("[data-view]")) {
     if (b.dataset.view === state.view) {
@@ -485,6 +495,14 @@ function render() {
     } else {
       empty.append(icon("search"), el("strong", "", "没有找到匹配的帖子"),
         button("清除筛选", "secondary", resetFeed));
+      if (query && state.view === 'all' && !state.demo && $('#playbooks').hidden) {
+        empty.append(button('浏览内置实践清单','text-btn', async () => {
+          discovering = false;
+          guidesOpen = true;
+          await resetFeed();
+          $('#playbooks .pb-item')?.focus();
+        },'book'));
+      }
     }
     list.append(empty);
   }
@@ -503,19 +521,20 @@ function setTopic(tag) {
 }
 function clearFilters() {
   state.topic = state.search = $("#search").value = "";
-  refreshPosts();
+  return refreshPosts();
 }
 function resetFeed() {
   state.filter = "";
   state.sort = "recent";
-  clearFilters();
+  return clearFilters();
 }
 function changeView(view, discover = false) {
   discovering = discover;
   state.savedReady = false;
   state.view = view;
-  resetFeed();
+  const refreshed = resetFeed();
   window.scrollTo(0, 0);
+  return refreshed;
 }
 async function getPublic(url) {
   const response = await fetch(mount + url, {cache:"no-store", credentials:"omit"});
@@ -1404,6 +1423,20 @@ function followConnectLink() {
   if (!state.demo && !$('dialog[open]')) openConnect();
 }
 window.addEventListener('hashchange', followConnectLink);
+async function followGuideLink() {
+  const guide = playbooks.find(item=>location.hash==='#guide-'+item.id);
+  if (!guide || state.demo || state.loading || location.pathname!==mount+'/' || $('dialog[open]')) return;
+  history.replaceState(history.state,'',location.pathname+location.search);
+  guidesOpen = true;
+  if (state.view!=='all' || state.topic || state.filter || state.search || state.sort!=='recent' || discovering) {
+    await changeView('all');
+  }
+  if (state.selected || messageRoute() || state.demo || state.loading) return;
+  $('#guides').hidden = false;
+  $('#guide-toggle').setAttribute('aria-expanded','true');
+  showPlaybooks(true,'','',guide.id);
+}
+window.addEventListener('hashchange', followGuideLink);
 // All these URLs have direct HTML entries. In-page navigation also keeps the
 // unfinished note and per-thread replies in memory, out of history and storage.
 function messageRoute() {
@@ -1488,7 +1521,7 @@ async function copyText(value, success) {
   try {
     await navigator.clipboard.writeText(value);
     notify(success);
-  } catch { window.prompt("请手动复制", value); }
+  } catch { window.prompt(isEnglish() ? 'Copy manually' : "请手动复制", value); }
 }
 $("#share").onclick = () => copyText(location.origin + postPath(state.selected), "帖子链接已复制");
 $("#copy-task").onclick = () => {
@@ -1520,12 +1553,24 @@ $('.brand').onclick = event => {
 };
 $('#discover').onclick = $('#return-studio').onclick = () => changeView('all', true);
 $("#mobile-topic").onchange = event => setTopic(event.target.value);
-$("#search").oninput = event => {
-  state.search = event.target.value;
-  refreshVersion++;
+function searchForum(event) {
   clearTimeout(searchTimer);
+  if (event.isComposing) return;
+  state.search = event.currentTarget.value;
+  refreshVersion++;
   $("#older").disabled = true;
-  searchTimer = setTimeout(() => { refreshPosts(); window.scrollTo(0, 0); }, 180);
+  const run = () => { refreshPosts(); window.scrollTo(0, 0); };
+  if (event.type === 'keydown') run();
+  else searchTimer = setTimeout(run,180);
+}
+const forumSearch = $("#search");
+forumSearch.oninput = forumSearch.oncompositionend = searchForum;
+forumSearch.oncompositionstart = () => clearTimeout(searchTimer);
+forumSearch.onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+    event.preventDefault();
+    searchForum(event);
+  }
 };
 document.addEventListener("keydown", (event) => {
   if (messageRoute()) return;
@@ -1561,7 +1606,7 @@ for (const link of $$('.quick-link')) link.onclick=event=>{
   event.preventDefault();
   navigate(link.pathname.slice(mount.length));
 };
-$('#switch-language').onclick=switchLanguage;
+$('#switch-language').onclick=()=>{switchLanguage();refreshPlaybooks();};
 setupTranslation();
 paintCoast();
 new MutationObserver(paintCoast).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -1591,6 +1636,7 @@ async function start() {
   await feed;
   for (let i=1;i<list?.pages && state.hasMore && !state.error;i++) await refreshPosts(true);
   if (list && !state.selected && !messageRoute()) window.scrollTo(0,list.scroll);
+  await followGuideLink();
 }
 window.addEventListener('beforeunload',event=>{
   if (hasUnsaved() && !state.demo) {

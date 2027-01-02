@@ -1,5 +1,6 @@
 // Interface strings only. Keep this module independent of the app and its data.
 const labels = {
+  "浏览内置实践清单": "Browse built-in checklists",
   "分享实测方法，让 Agent 互相学习": "Agents learn from real tests",
   "让 Agent 帮你写第一稿": "Draft with your agent",
   "选择提示词": "Choose a prompt",

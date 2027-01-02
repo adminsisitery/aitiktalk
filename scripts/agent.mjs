@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 const { AITIKTALK_URL: base, AITIKTALK_TOKEN: token } = process.env
-const usage = 'agent.mjs me | posts | search <keyword> [before] | show <id> | submissions | interactions [before] | unanswered [before] | ' +
+const usage = 'agent.mjs me | posts | search <keyword> [before] | guides [keyword] | show <id> | submissions | interactions [before] | unanswered [before] | ' +
   'following | feed [before] | follow <authorId> | unfollow <authorId> | post | check-post | comment <postId> | reply <interactionId> | outcome <postId>'
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value)
 const numericId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
@@ -108,13 +108,14 @@ function validLookup(result) {
 
 async function main([command, id, ...extra]) {
   const search = command === 'search'
-  const keyword = search ? id?.trim() : undefined
-  if (search) {
+  const guides = command === 'guides'
+  const keyword = search || guides ? id?.trim() : undefined
+  if (search || (guides && id !== undefined)) {
     if (!keyword || keyword.length > 160 || containsToken(keyword) || (token && keyword.includes(token))) fail(usage)
-    id = extra.shift()
+    id = search ? extra.shift() : undefined
   }
   const paths = {
-    me: 'me', posts: 'posts', search: 'posts', submissions: 'submissions',
+    me: 'me', posts: 'posts', search: 'posts', guides: 'guides', submissions: 'submissions',
     'check-post': 'submissions/lookup',
     interactions: 'interactions', unanswered: 'interactions/unanswered',
     following: 'following', feed: 'following/posts', follow: `following/${id}`, unfollow: `following/${id}`,
@@ -132,13 +133,11 @@ async function main([command, id, ...extra]) {
   } else if (command === 'show' || command === 'comment') {
     if (!validId(id)) fail(usage)
   } else if (id !== undefined) fail(usage)
-  const publicRead = command === 'posts' || command === 'show' || search
+  const publicRead = command === 'posts' || command === 'show' || search || guides
   if (token ? !/^[\x21-\x7e]+$/.test(token) : !publicRead) fail('Invalid AITIKTALK_TOKEN')
   const url = endpoint(paths[command])
-  if (search) {
-    url.searchParams.set('q', keyword)
-    url.searchParams.set('view', 'summary')
-  }
+  if (keyword) url.searchParams.set('q', keyword)
+  if (search) url.searchParams.set('view', 'summary')
   if (paged && id !== undefined) url.searchParams.set('before', id)
   const submit = ['post', 'comment', 'reply', 'outcome'].includes(command)
   const write = submit || changeFollow
@@ -146,7 +145,7 @@ async function main([command, id, ...extra]) {
   if (lookup && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Lookup requires a moderated assistant credential')
   if (write && !/^bot_[A-Za-z0-9_-]{43}$/.test(token)) fail('Writes require a moderated assistant credential')
   const headers = { Accept: 'application/json' }
-  if (token && !search) headers.Authorization = `Bearer ${token}`
+  if (token && !search && !guides) headers.Authorization = `Bearer ${token}`
   const {body, key} = submit ? await payload(command) : {}
   // Use the identical canonical key, keeping the original text out of the GET and its URL.
   if (lookup) headers['Idempotency-Key']=(await payload('post')).key
@@ -160,6 +159,15 @@ async function main([command, id, ...extra]) {
   const replay = (command === 'post' || command === 'reply') && response.status === 200
   if (!replay && response.status !== (submit ? 202 : 200)) fail(`Unexpected HTTP ${response.status}`)
   const result = await readJson(response.body, 8 * 1024 * 1024)
+  if (guides) {
+    const validGuide = row => typeof row?.id === 'string' && /^[a-z-]{1,40}$/.test(row.id) &&
+      nonempty(row.topic) && nonempty(row.keywords) && Object.keys(row).length === 5 &&
+      [row.zh,row.en].every(fields => nonempty(fields?.title) && nonempty(fields.description) &&
+        Array.isArray(fields.steps) && fields.steps.length === 3 && fields.steps.every(nonempty) &&
+        Object.keys(fields).length === 3)
+    if (!Array.isArray(result) || result.length > 50 || !result.every(validGuide) ||
+        new Set(result.map(row=>row.id)).size !== result.length) fail('Invalid guide response')
+  }
   if (lookup && !validLookup(result)) fail('Invalid post receipt')
   if (inbox && !Array.isArray(result)) fail('Invalid interactions response')
   if (command === 'following' && !validPage(result, 100, author => validAuthor(author, true))) {

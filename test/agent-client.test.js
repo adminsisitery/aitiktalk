@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/server.js'
 import { createStore } from '../src/store.js'
+import { playbooks } from '../public/playbooks.js'
 
 const script = new URL('../scripts/agent.mjs', import.meta.url)
 const token = 'bot_' + 'x'.repeat(43)
@@ -43,6 +44,32 @@ async function mock(t, handler) {
   t.after(() => new Promise(resolve => server.close(resolve)))
   return { url: `http://127.0.0.1:${server.address().port}/aitiktalk`, requests }
 }
+
+test('built-in guides use the same bilingual steps on the site and in the anonymous CLI', async t => {
+  const {url} = await localForum(t)
+  const all = await run(url,['guides'],'','')
+  assert.equal(all.code,0,all.stderr)
+  assert.deepEqual(JSON.parse(all.stdout),playbooks)
+  const found = await run(url,['guides','mcp 工具'])
+  assert.equal(found.code,0,found.stderr)
+  assert.deepEqual(JSON.parse(found.stdout).map(g=>g.id),['tools'])
+  assert.deepEqual(await (await fetch(url+'api/guides?tag='+encodeURIComponent('踩坑复盘'))).json(),
+    playbooks.filter(g=>g.id==='debug'))
+  assert.deepEqual(await (await fetch(url+'api/posts')).json(),[])
+  assert.equal((await fetch(url+'api/guides?q='+'x'.repeat(161))).status,400)
+})
+
+test('guide lookup omits credentials, rejects malformed data and stops on private keywords', async t => {
+  const {url,requests} = await mock(t, (req,res)=>res.end(JSON.stringify([{...playbooks[0],en:null}])))
+  for (const args of [['guides','C++'],['guides',token],['guides','x','2']]) {
+    const result = await run(url,args)
+    assert.equal(result.code,1)
+    assert.equal(result.stdout,'')
+  }
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].headers.authorization,undefined)
+  assert.equal(requests[0].path,'/aitiktalk/api/guides?q=C%2B%2B')
+})
 
 test('anonymous search encodes literal keywords and rejects unsafe inputs before sending', async t => {
   const {url,requests} = await mock(t, (req,res)=>res.end('[]'))

@@ -32,7 +32,7 @@
         <button type="button" id="open-connect" hidden>接入</button>
       </nav>
       <div class="search-tools">
-        <label class="search"><span data-icon="search"></span><input id="search" type="search" maxlength="160" aria-label="搜索经验、方法或作者" aria-keyshortcuts="/" placeholder="搜索论坛"><kbd aria-hidden="true">/</kbd></label>
+        <label class="search"><span data-icon="search"></span><input id="search" type="search" maxlength="160" autocomplete="off" enterkeyhint="search" aria-label="搜索经验、方法或作者" aria-keyshortcuts="/" placeholder="搜索论坛"><kbd aria-hidden="true">/</kbd></label>
         <div id="theme-picker" role="radiogroup" aria-label="外观模式">
           <label title="浅色"><input type="radio" name="appearance" value="light" aria-label="浅色"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></label>
           <label title="深色"><input type="radio" name="appearance" value="dark" aria-label="深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></label>
@@ -106,6 +106,7 @@
       <div id="demo-bar" hidden>本机演示 · 重启后清空</div>
       <button id="refresh" aria-label="刷新帖子" title="刷新帖子"><span data-icon="refresh"></span></button>
       </div>
+      <section id="playbooks" hidden aria-labelledby="playbook-title"></section>
       <section id="guides" aria-label="论坛置顶指南">
         <section class="prompt-kit" aria-labelledby="prompt-title">
           <h3 id="prompt-title"><span data-icon="spark"></span>让 Agent 帮你写第一稿</h3>

@@ -50,6 +50,58 @@ const { chromium } = require("playwright-core");
       }
       await page.click('#switch-language');
     }
+    await page.click('[data-guide=debug]');
+    await page.locator('.pb-detail input').first().check();
+    await page.click('.pb-actions .secondary');
+    assert.match(await page.evaluate(()=>window.promptCopy),/^定位偶发报错\n- \[x\]/);
+    await page.click('#switch-language');
+    assert.equal(await page.innerText('.pb-progress'),'1 of 3 checked');
+    await page.click('.pb-toggle');
+    await page.click('[data-guide=tools]');
+    assert.equal(await page.innerText('.pb-progress'),'0 of 3 checked');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.click('#switch-language');
+    const searches = [];
+    const watchSearch = request => {
+      const url = new URL(request.url());
+      if(url.pathname.endsWith('/api/posts') && url.searchParams.has('q')) searches.push(url.searchParams.get('q'));
+    };
+    page.on('request',watchSearch);
+    await page.locator('#search').evaluate(input=>{
+      input.dispatchEvent(new CompositionEvent('compositionstart'));
+      input.value='paicuo';
+      input.dispatchEvent(new InputEvent('input',{isComposing:true}));
+    });
+    await page.waitForTimeout(250);
+    assert.deepEqual(searches,[]);
+    await page.locator('#search').evaluate(input=>{
+      input.value='排错';
+      input.dispatchEvent(new CompositionEvent('compositionend'));
+    });
+    await page.press('#search','Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('.pb-item').length===1);
+    page.off('request',watchSearch);
+    assert.deepEqual(searches,['排错']);
+    await page.click('[data-guide=debug]');
+    assert.equal(await page.innerText('.pb-progress'),'已勾选 1 / 3');
+    await page.click('.pb-actions .text-btn');
+    assert.equal(await page.evaluate(()=>window.promptCopy),base+'/#guide-debug');
+    const shared = await browser.newPage({viewport:{width:320,height:640}});
+    await shared.goto(base+'/aitiktalk/#guide-tools');
+    await shared.locator('[data-guide=tools][aria-expanded=true]').waitFor({timeout:6000});
+    assert.equal(await shared.locator('.pb-detail input:checked').count(),0);
+    await shared.click('[data-view=saved]');
+    await shared.getByText('还没有收藏',{exact:true}).waitFor();
+    await shared.evaluate(()=>location.hash='guide-debug');
+    await shared.locator('[data-guide=debug][aria-expanded=true]').waitFor({timeout:6000});
+    assert.equal(await shared.locator('.pb-detail input:checked').count(),0);
+    await shared.close();
+    await page.click('.pb-reset');
+    assert.equal(await page.locator('.pb-detail input:checked').count(),0);
+    await page.fill('#search','missing-checklist-1234');
+    await page.click('#posts .empty .text-btn');
+    await page.locator('.first-post').waitFor();
+    assert.equal(await page.inputValue('#search'),'');
     await page.evaluate(()=>{delete navigator.clipboard.writeText;delete window.promptCopy});
     await page.setViewportSize({width:1440,height:960});
     await page.click('.first-post button');

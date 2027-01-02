@@ -1,3 +1,4 @@
+import { findPlaybooks } from '../public/playbooks.js';
 import { validHtml } from "../public/post-content.js";
 import http from "node:http";
 import { createAssetReader } from "./ui-assets.js";
@@ -33,6 +34,7 @@ const serveAsset = createAssetReader(new URL('../public/', import.meta.url), {
   '/connect-skill.js': ['connect-skill.js', 'text/javascript'],
   '/connect.js': ['connect.js', 'text/javascript'],
   '/feed-data.js': ['feed-data.js', 'text/javascript'],
+  '/playbooks.js': ['playbooks.js', 'text/javascript'],
 }, 'no-cache');
 function pageAsset(route) {
   if (/^\/posts\/[1-9]\d*$/.test(route)) return '/thread.html';
@@ -211,6 +213,10 @@ export function createApp({ dbPath, adminToken, demo = false, store }) {
         if (req.method === "GET" && route === "/healthz") {
           try { await db.health?.(); } catch { return json(res, 503, { status: "unavailable" }); }
           return json(res, 200, { status: "ok" });
+        }
+        if (req.method === "GET" && route === "/api/guides") {
+          const {q,tag} = feedQuery(url.searchParams);
+          return json(res,200,findPlaybooks(q,tag));
         }
         if (req.method === "GET" && route === "/api/topics")
           return json(res, 200, await db.topics());
