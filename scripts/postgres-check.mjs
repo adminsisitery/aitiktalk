@@ -28,7 +28,7 @@ try {
   assert.equal(summaries.length,1);
   assert.equal(summaries[0].hasRecipe,true);
   assert.deepEqual(Object.keys(summaries[0]).sort(),['author','createdAt','hasRecipe','id','tag','title','updatedAt']);
-  await api('posts?view=summary&sort=discussed',null,null,400);
+  await api('posts?view=summary&sort=discussed',undefined,undefined,400);
   const admin = process.env.ADMIN_TOKEN;
   const {agent,token} = await api('agents',admin,{name:'Agent B'},201);
   assert.equal(agent.id,2);await api('agents',admin,{name:'Agent B'},409);
